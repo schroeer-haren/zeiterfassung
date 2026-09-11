@@ -126,6 +126,34 @@ erhalten** — sie sind die einzige Rückversicherung, wenn jemand den Schritt b
 Jede Änderung dort muss diesen Punkt erhalten; `tests/test_einstellungen_dialoge.py`
 hält ihn fest.
 
+**Ein Kommando im Suchpfad findet keine Systemsuche.** Spotlight, das Startmenü und
+die Anwendungsübersicht schauen an ganz anderen Stellen nach. Deshalb legt
+`system/verknuepfung.py` beim Einrichten an, was das jeweilige System dort erwartet
+— ein App-Bündel, eine `.lnk`, eine `.desktop`-Datei. Die Inhalte baut
+`services/verknuepfung_inhalt.py`; sie sind dadurch auf jedem System prüfbar.
+
+Drei Fallstricke, die dort stehen und nicht ohne Grund:
+
+- **Der macOS-Starter braucht `exec` und einen absoluten Pfad.** Ohne `exec` wäre
+  `/bin/sh` der App-Prozess und die Anwendung nur ihr Kind — Dock, Fensterzuordnung
+  und die Bedienungshilfen-Freigabe hängen aber am App-Prozess. Von Finder gestartete
+  Programme erben den Suchpfad von `launchd`, und der enthält `~/.local/bin` nicht.
+- **`LSEnvironment` gehört nicht in die `Info.plist`.** Gemessen: Ein Bündel mit
+  diesem Eintrag startet nicht mehr, sobald das Ausführbare ein Skript ist (−54).
+- **Symbole gehören nicht ins Werkzeugverzeichnis.** Das räumt ein
+  `uv tool uninstall` weg; die Verknüpfung stünde danach ohne Symbol da.
+
+**Die Rotation richtet sich nach dem Alter, nicht nach einer Anzahl**
+(`services/backup_rotation.py`). Eine Anzahl im Kopf zu behalten wäre das Gegenteil
+davon: Bei stündlicher Sicherung wären dreißig Stände gut einen Tag tief. Die
+Anzahl ist die **Untergrenze** — die neuesten bleiben in jedem Fall, sonst räumte
+eine längere Pause die letzte Sicherung weg.
+
+**Automatische Sicherungen laufen über einen Zeitgeber im Hauptfenster**
+(`_sichere_wenn_faellig`). Ob eine ansteht, entscheidet `backup.ist_faellig` am
+Dateisystem — nicht an einem gemerkten Zeitpunkt: Der jüngste vorhandene Stand sagt,
+wie lange es her ist, und das stimmt auch nach einem Neustart.
+
 **Deinstallieren entfernt nur das Kommando, niemals Daten**
 (`services/installation.deinstalliere`). Der Autostart-Eintrag zeigt auf das Kommando
 und muss deshalb mit verschwinden — aber das macht die **Oberfläche**, nicht der

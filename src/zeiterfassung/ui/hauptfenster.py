@@ -53,6 +53,7 @@ class Hauptfenster(QMainWindow):
         self._baue_menue()
         self._baue_statusleiste()
         self._verbinde_signale()
+        self._starte_automatische_sicherung()
 
     # -- Aufbau ---------------------------------------------------------------
 
@@ -259,13 +260,58 @@ class Hauptfenster(QMainWindow):
 
     def _sichere_jetzt(self) -> None:
         """Legt eine Sicherung an — erreichbar über Kürzel und Menü."""
-        from zeiterfassung.services.backup import erstelle_sicherung
+        from zeiterfassung.services.backup import sichere_mit_einstellungen
 
         try:
-            ziel = erstelle_sicherung(conn=self.kontext.conn)
+            ziel = sichere_mit_einstellungen(conn=self.kontext.conn)
         except Exception as fehler:  # noqa: BLE001
             QMessageBox.warning(self, APP_NAME, f"Die Sicherung ist fehlgeschlagen:\n\n{fehler}")
             return
+        self.bus.status_meldung.emit(f"Sicherung angelegt: {ziel.name}", 6000)
+
+    # -- Automatische Sicherung -----------------------------------------------
+
+    #: Wie oft nachgesehen wird, ob eine Sicherung ansteht. Der Zeitgeber prüft
+    #: nur; ob wirklich gesichert wird, entscheidet der Abstand aus den Einstellungen.
+    #: So wirkt eine Änderung daran spätestens nach dieser Zeit, ohne Neustart.
+    SICHERUNG_PRUEFABSTAND_MS = 15 * 60 * 1000
+
+    def _starte_automatische_sicherung(self) -> None:
+        """Richtet den Zeitgeber ein, der die automatischen Sicherungen auslöst.
+
+        Beim Start wird einmal sofort geprüft — hat die Anwendung seit dem
+        eingestellten Abstand nicht mehr gesichert, holt sie das jetzt nach. Danach
+        sieht sie regelmäßig nach.
+        """
+        from PySide6.QtCore import QTimer
+
+        self._sicherungsgeber = QTimer(self)
+        self._sicherungsgeber.setInterval(self.SICHERUNG_PRUEFABSTAND_MS)
+        self._sicherungsgeber.timeout.connect(self._sichere_wenn_faellig)
+        self._sicherungsgeber.start()
+
+        # Nicht sofort beim Aufbau: Erst soll das Fenster stehen.
+        QTimer.singleShot(3000, self._sichere_wenn_faellig)
+
+    def _sichere_wenn_faellig(self) -> None:
+        """Sichert, wenn seit der letzten Sicherung genug Zeit vergangen ist."""
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.services.backup import ist_faellig, sichere_mit_einstellungen
+
+        if not self.kontext.ist_offen:
+            return
+
+        try:
+            abstand = einstellungen.lade_backup_intervall(self.kontext.conn)
+            if not ist_faellig(intervall_stunden=abstand):
+                return
+            ziel = sichere_mit_einstellungen(conn=self.kontext.conn)
+        except Exception as fehler:  # noqa: BLE001 — im Hintergrund still bleiben
+            # Eine fehlgeschlagene automatische Sicherung darf die Anwendung nicht
+            # stören. Gemeldet wird sie trotzdem, damit sie nicht unbemerkt bleibt.
+            self.bus.status_meldung.emit(f"Automatische Sicherung fehlgeschlagen: {fehler}", 8000)
+            return
+
         self.bus.status_meldung.emit(f"Sicherung angelegt: {ziel.name}", 6000)
 
     def _zeige_meldung(self, text: str, dauer: int) -> None:

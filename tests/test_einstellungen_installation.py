@@ -92,13 +92,87 @@ class TestBeschriftung:
         assert ansicht.knopf_installation.isEnabled() is True
 
     def test_der_zustand_wird_erklärt(self, ansicht, installation, monkeypatch, tmp_path):
+        """Beide Zustände stehen untereinander — Kommando und Sucheintrag."""
         _als_eingerichtet(installation, monkeypatch, tmp_path)
         ansicht._aktualisiere_installation()
-        assert "Eingerichtet" in ansicht.anzeige_installation.text()
+        text = ansicht.anzeige_installation.text()
+        assert "✓ Kommando" in text
 
         _als_nicht_eingerichtet(installation, monkeypatch)
         ansicht._aktualisiere_installation()
-        assert "Nicht eingerichtet" in ansicht.anzeige_installation.text()
+        assert "✗ Kein Kommando" in ansicht.anzeige_installation.text()
+
+    def test_der_sucheintrag_wird_ebenfalls_angezeigt(self, ansicht, installation, monkeypatch):
+        """Ein Kommando allein findet keine Systemsuche — beides gehört sichtbar.
+
+        Wer nur „eingerichtet" liest, aber nichts in Spotlight findet, hätte sonst
+        keinen Anhaltspunkt, woran es liegt.
+        """
+        _als_nicht_eingerichtet(installation, monkeypatch)
+        monkeypatch.setattr(installation, "ist_verknuepft", lambda: False)
+        monkeypatch.setattr(installation, "beschreibe_verknuepfung", lambda: "App-Bündel")
+        ansicht._aktualisiere_installation()
+        assert "✗ Nicht in der Suche" in ansicht.anzeige_installation.text()
+
+        monkeypatch.setattr(installation, "ist_verknuepft", lambda: True)
+        ansicht._aktualisiere_installation()
+        assert "✓ In der Suche" in ansicht.anzeige_installation.text()
+
+    def test_das_einrichten_legt_auch_den_sucheintrag_an(self, ansicht, installation, monkeypatch):
+        _als_nicht_eingerichtet(installation, monkeypatch)
+        monkeypatch.setattr(installation, "ist_verknuepft", lambda: False)
+        ansicht._aktualisiere_installation()
+
+        gerufen = []
+        monkeypatch.setattr(installation, "installiere", lambda: gerufen.append("kommando") or None)
+        monkeypatch.setattr(
+            installation, "richte_verknuepfung_ein", lambda: gerufen.append("suche") or None
+        )
+
+        ansicht.knopf_installation.click()
+        assert gerufen == ["kommando", "suche"], (
+            "erst das Kommando, dann der Eintrag — umgekehrt hätte der Eintrag "
+            "nichts, worauf er zeigen könnte"
+        )
+
+    def test_das_entfernen_raeumt_auch_den_sucheintrag_weg(self, ansicht, installation, monkeypatch, tmp_path):
+        from PySide6.QtWidgets import QMessageBox
+
+        _als_eingerichtet(installation, monkeypatch, tmp_path)
+        monkeypatch.setattr(installation, "ist_verknuepft", lambda: True)
+        ansicht._aktualisiere_installation()
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+        )
+
+        gerufen = []
+        monkeypatch.setattr(
+            installation, "entferne_verknuepfung", lambda: gerufen.append("suche") or None
+        )
+        monkeypatch.setattr(installation, "deinstalliere", lambda: gerufen.append("kommando") or None)
+
+        ansicht.knopf_installation.click()
+        assert gerufen == ["suche", "kommando"], (
+            "erst der Sucheintrag — sonst zeigte er auf ein Kommando, das es nicht "
+            "mehr gibt"
+        )
+
+    def test_ein_gescheiterter_sucheintrag_verhindert_die_deinstallation_nicht(self, ansicht, installation, monkeypatch, tmp_path):
+        """Das Kommando ist das Wesentliche — es wird auch dann entfernt."""
+        from PySide6.QtWidgets import QMessageBox
+
+        _als_eingerichtet(installation, monkeypatch, tmp_path)
+        ansicht._aktualisiere_installation()
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+        )
+        monkeypatch.setattr(installation, "entferne_verknuepfung", lambda: "Fehlgeschlagen")
+
+        gerufen = []
+        monkeypatch.setattr(installation, "deinstalliere", lambda: gerufen.append(True) or None)
+
+        ansicht.knopf_installation.click()
+        assert gerufen == [], "bei einem Fehler wird nichts weiter getan"
 
     def test_der_quellordner_wird_als_grund_genannt(self, ansicht, installation, monkeypatch):
         """Wer aus dem Quellordner startet, soll erfahren, warum das relevant ist."""

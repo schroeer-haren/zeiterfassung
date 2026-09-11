@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -18,8 +19,18 @@ from zeiterfassung.domain.fehler import DomaenenFehler
 from zeiterfassung.pfade import backup_verzeichnis, datenbank_pfad, stelle_sicher
 from zeiterfassung.services.backup_rotation import zu_loeschende
 
-#: Wie viele Sicherungen standardmäßig aufbewahrt werden.
-STANDARD_BEHALTEN = 30
+#: Wie viele Sicherungen in jedem Fall bleiben — die Untergrenze der Rotation.
+#: Sie schützt davor, dass eine längere Pause die letzte Sicherung wegräumt: Ein
+#: alter Stand ist immer noch besser als keiner.
+STANDARD_BEHALTEN = 5
+
+#: Wie alt eine Sicherung höchstens werden darf, in Tagen. Das ist die eigentliche
+#: Regel der Rotation — sie begrenzt, wie weit man zurückblicken kann, unabhängig
+#: davon, wie oft gesichert wird.
+STANDARD_ALTER_TAGE = 90
+
+#: Abstand zwischen zwei automatischen Sicherungen in Stunden.
+STANDARD_INTERVALL_STUNDEN = 24
 
 #: Namensanfang der Sicherungsdateien.
 PRAEFIX = "zeiterfassung_"
@@ -67,14 +78,44 @@ def liste_sicherungen(ordner: Path | None = None) -> list[Path]:
     return dateien
 
 
-def rotiere(ordner: Path, behalten: int = STANDARD_BEHALTEN) -> list[Path]:
-    """Löscht überzählige Sicherungen und gibt die gelöschten Pfade zurück."""
+def ist_faellig(
+    ordner: Path | None = None,
+    *,
+    intervall_stunden: float = STANDARD_INTERVALL_STUNDEN,
+    jetzt: float | None = None,
+) -> bool:
+    """Sagt, ob die nächste automatische Sicherung ansteht.
+
+    Entschieden wird am **Dateisystem**, nicht an einem gemerkten Zeitpunkt: Der
+    jüngste vorhandene Stand sagt, wie lange es her ist. Damit stimmt die Antwort
+    auch nach einem Neustart, und es gibt keinen Zähler, der abdriften kann. Wurde
+    der Ordner von Hand geleert, ist es sofort wieder fällig.
+    """
+    vorhandene = liste_sicherungen(ordner)
+    if not vorhandene:
+        return True
+
+    letzte = vorhandene[0].stat().st_mtime
+    bezug = time.time() if jetzt is None else jetzt
+    return bezug - letzte >= intervall_stunden * 3600.0
+
+
+def rotiere(
+    ordner: Path,
+    behalten: int = STANDARD_BEHALTEN,
+    max_alter_tage: float | None = STANDARD_ALTER_TAGE,
+) -> list[Path]:
+    """Löscht überalterte Sicherungen und gibt die gelöschten Pfade zurück.
+
+    Maßgeblich ist das Alter; ``behalten`` ist die Untergrenze, die in jedem Fall
+    stehen bleibt.
+    """
     vorhandene = liste_sicherungen(ordner)
     nach_name = {pfad.name: pfad for pfad in vorhandene}
     angaben = [(pfad.name, pfad.stat().st_mtime) for pfad in vorhandene]
 
     geloescht: list[Path] = []
-    for name in zu_loeschende(angaben, behalten):
+    for name in zu_loeschende(angaben, behalten, max_alter_tage):
         pfad = nach_name.get(name)
         if pfad is None:
             continue
@@ -88,6 +129,7 @@ def erstelle_sicherung(
     conn: sqlite3.Connection | None = None,
     ziel_ordner: Path | None = None,
     behalten: int = STANDARD_BEHALTEN,
+    max_alter_tage: float | None = STANDARD_ALTER_TAGE,
 ) -> Path:
     """Legt eine Sicherung an und gibt ihren Pfad zurück.
 
@@ -105,8 +147,46 @@ def erstelle_sicherung(
         if eigene_verbindung:
             conn.close()
 
-    rotiere(ordner, behalten)
+    rotiere(ordner, behalten, max_alter_tage)
     return ziel
+
+
+def sichere_mit_einstellungen(
+    *,
+    conn: sqlite3.Connection | None = None,
+    ziel_ordner: Path | None = None,
+) -> Path:
+    """Legt eine Sicherung an und wendet dabei die eingestellten Grenzen an.
+
+    Die eine Stelle, an der eine Sicherung entsteht: Hier werden Altersgrenze und
+    Untergrenze aus den Einstellungen gelesen. Alle Aufrufer — Kürzel, Tray,
+    Dialog, Zeitgeber und Kommandozeile — gehen durch sie hindurch, damit die
+    Einstellung überall gleich wirkt und nicht an einer Stelle vergessen wird.
+    """
+    ordner = ziel_ordner or backup_verzeichnis()
+    return erstelle_sicherung(
+        conn=conn,
+        ziel_ordner=ordner,
+        max_alter_tage=_lade_altersgrenze(conn),
+    )
+
+
+def _lade_altersgrenze(conn: sqlite3.Connection | None) -> int:
+    """Liest die eingestellte Altersgrenze.
+
+    Ohne übergebene Verbindung wird die Datenbank kurz geöffnet — eine Sicherung
+    ohne laufende Anwendung kommt von der Kommandozeile.
+    """
+    from zeiterfassung.services import einstellungen
+
+    if conn is not None:
+        return einstellungen.lade_backup_alter(conn)
+
+    eigene = sqlite3.connect(datenbank_pfad())
+    try:
+        return einstellungen.lade_backup_alter(eigene)
+    finally:
+        eigene.close()
 
 
 def stelle_wieder_her(

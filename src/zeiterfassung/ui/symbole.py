@@ -7,11 +7,11 @@ einer Installation als Kommando nicht mehr auffindbar.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 
-RESSOURCEN = Path(__file__).resolve().parent.parent / "ressourcen"
+from zeiterfassung.pfade import RESSOURCEN
+
+__all__ = ["GROESSEN", "RESSOURCEN", "app_symbol", "tray_symbol"]
 
 #: Die Größen, die Qt beim Laden eines Symbols durchprobiert. Werden alle
 #: mitgegeben, wählt Qt je nach Bildschirm und Verwendung die passende aus —

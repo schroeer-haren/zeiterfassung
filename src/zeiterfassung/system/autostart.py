@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Protocol
 
 from zeiterfassung.domain.fehler import DomaenenFehler
+from zeiterfassung.konstanten import BUNDLE_ID
 from zeiterfassung.pfade import stelle_sicher
 from zeiterfassung.services import autostart_inhalt
 
@@ -50,8 +51,9 @@ __all__ = [
 _LOG = logging.getLogger(__name__)
 
 #: Name des LaunchAgents unter macOS. Umgekehrte Domain-Schreibweise, wie sie
-#: ``launchd`` erwartet.
-LABEL_MACOS = "de.zeiterfassung.app"
+#: ``launchd`` erwartet — dieselbe Kennung, unter der die Anwendung auch sonst
+#: beim System auftritt.
+LABEL_MACOS = BUNDLE_ID
 
 #: Anzeigename des Eintrags unter Linux und Windows.
 NAME_LINUX = "Zeiterfassung"

@@ -7,6 +7,8 @@ Einspielen einer Sicherung braucht echte Dateien.
 
 from __future__ import annotations
 
+import os
+import time
 from datetime import date
 
 import pytest
@@ -24,32 +26,103 @@ from zeiterfassung.services.backup_rotation import zu_loeschende
 
 
 class TestRotation:
-    def test_behaelt_die_neuesten(self):
-        dateien = [("alt.db", 100.0), ("mittel.db", 200.0), ("neu.db", 300.0)]
-        assert zu_loeschende(dateien, behalten=2) == ["alt.db"]
+    """Welche Sicherungen gelöscht werden dürfen.
 
-    def test_loescht_nichts_wenn_weniger_vorhanden(self):
-        assert zu_loeschende([("a.db", 1.0)], behalten=5) == []
+    Die **Altersgrenze ist die Regel**: Sicherungen, die älter sind als eingestellt,
+    kommen weg. Damit wächst der Ordner nicht unbegrenzt, ohne dass jemand eine
+    Anzahl im Kopf behalten muss — und die Zeitspanne, die man zurückblicken kann,
+    hängt nicht davon ab, wie oft gesichert wird.
 
-    def test_genau_so_viele_wie_behalten(self):
-        dateien = [("a.db", 1.0), ("b.db", 2.0)]
-        assert zu_loeschende(dateien, behalten=2) == []
+    Die **Anzahl ist die Untergrenze**: Die neuesten bleiben immer, auch wenn sie
+    älter sind als erlaubt. Sonst würde eine längere Pause die letzte Sicherung
+    wegräumen — und ein alter Stand ist immer noch besser als keiner.
+    """
 
-    def test_behalten_null_loescht_alles(self):
-        dateien = [("a.db", 1.0), ("b.db", 2.0)]
-        assert sorted(zu_loeschende(dateien, behalten=0)) == ["a.db", "b.db"]
+    TAG = 86400.0
+    JETZT = 1_000 * TAG
+
+    def _vor_tagen(self, tage: float) -> float:
+        return self.JETZT - tage * self.TAG
+
+    # -- Altersgrenze ---------------------------------------------------------
+
+    def test_alte_sicherungen_kommen_weg(self):
+        dateien = [("alt.db", self._vor_tagen(120)), ("neu.db", self._vor_tagen(3))]
+        assert zu_loeschende(dateien, behalten=0, max_alter_tage=90, jetzt=self.JETZT) == ["alt.db"]
+
+    def test_junge_sicherungen_bleiben(self):
+        dateien = [("a.db", self._vor_tagen(10)), ("b.db", self._vor_tagen(80))]
+        assert zu_loeschende(dateien, behalten=0, max_alter_tage=90, jetzt=self.JETZT) == []
+
+    def test_die_grenze_zaehlt_genau(self):
+        """Genau auf der Grenze ist noch innerhalb — nicht älter als erlaubt."""
+        dateien = [("genau.db", self._vor_tagen(90)), ("zu_alt.db", self._vor_tagen(90.5))]
+        assert zu_loeschende(dateien, behalten=0, max_alter_tage=90, jetzt=self.JETZT) == [
+            "zu_alt.db"
+        ]
+
+    def test_ohne_altersgrenze_passiert_nichts(self):
+        """``None`` schaltet die Regel ab — dann zählt nur die Untergrenze."""
+        dateien = [("uralt.db", self._vor_tagen(5000))]
+        assert zu_loeschende(dateien, behalten=0, max_alter_tage=None, jetzt=self.JETZT) == []
+
+    def test_ohne_jetzt_gilt_die_aktuelle_zeit(self):
+        """Im Betrieb wird kein Zeitpunkt übergeben — dann zählt die Uhr."""
+        import time
+
+        dateien = [("uralt.db", time.time() - 500 * self.TAG)]
+        assert zu_loeschende(dateien, behalten=0, max_alter_tage=90) == ["uralt.db"]
+
+    # -- Untergrenze ----------------------------------------------------------
+
+    def test_die_neuesten_bleiben_auch_wenn_sie_zu_alt_sind(self):
+        """Nach einer langen Pause darf nicht der letzte Stand verschwinden.
+
+        Ein alter Stand ist immer noch besser als keiner — gerade wenn die
+        Anwendung monatelang nicht lief.
+        """
+        dateien = [("letzte.db", self._vor_tagen(400))]
+        assert zu_loeschende(dateien, behalten=1, max_alter_tage=90, jetzt=self.JETZT) == []
+
+    def test_die_untergrenze_schuetzt_genau_die_neuesten(self):
+        dateien = [
+            ("a.db", self._vor_tagen(400)),
+            ("b.db", self._vor_tagen(300)),
+            ("c.db", self._vor_tagen(200)),
+        ]
+        # Behalten werden die zwei neuesten — übrig bleibt die älteste.
+        assert zu_loeschende(dateien, behalten=2, max_alter_tage=90, jetzt=self.JETZT) == ["a.db"]
+
+    def test_untergrenze_null_loescht_alles_alte(self):
+        dateien = [("a.db", self._vor_tagen(400))]
+        assert zu_loeschende(dateien, behalten=0, max_alter_tage=90, jetzt=self.JETZT) == ["a.db"]
+
+    def test_negative_untergrenze_wird_als_null_behandelt(self):
+        dateien = [("a.db", self._vor_tagen(400))]
+        assert zu_loeschende(dateien, behalten=-1, max_alter_tage=90, jetzt=self.JETZT) == ["a.db"]
+
+    # -- Sonstiges ------------------------------------------------------------
 
     def test_leere_liste(self):
-        assert zu_loeschende([], behalten=3) == []
-
-    def test_negative_anzahl_wird_als_null_behandelt(self):
-        dateien = [("a.db", 1.0)]
-        assert zu_loeschende(dateien, behalten=-1) == ["a.db"]
+        assert zu_loeschende([], behalten=3, max_alter_tage=90, jetzt=self.JETZT) == []
 
     def test_sortiert_nach_zeitstempel_nicht_nach_namen(self):
-        # Der Name täuscht: "z_alt" ist trotzdem die neueste Datei.
-        dateien = [("a_neu.db", 100.0), ("z_alt.db", 50.0)]
-        assert zu_loeschende(dateien, behalten=1) == ["z_alt.db"]
+        # Der Name täuscht: "z_alt" ist trotzdem die neuere Datei.
+        dateien = [("a_alt.db", self._vor_tagen(400)), ("z_neu.db", self._vor_tagen(1))]
+        assert zu_loeschende(dateien, behalten=1, max_alter_tage=90, jetzt=self.JETZT) == [
+            "a_alt.db"
+        ]
+
+    def test_die_vorgabe_ist_neunzig_tage(self):
+        from zeiterfassung.services.backup import STANDARD_ALTER_TAGE
+
+        assert STANDARD_ALTER_TAGE == 90
+
+    def test_ein_alter_von_null_entfernt_alles_bis_auf_die_untergrenze(self):
+        """Wer keine alten Stände will, bekommt genau die Untergrenze."""
+        dateien = [(f"d{i}.db", self._vor_tagen(i)) for i in range(1, 6)]
+        geloescht = zu_loeschende(dateien, behalten=2, max_alter_tage=0, jetzt=self.JETZT)
+        assert len(geloescht) == 3
 
 
 class TestSicherungAnlegen:
@@ -93,10 +166,32 @@ class TestSicherungAnlegen:
         assert zweite.exists()
 
     def test_alte_sicherungen_werden_nach_der_rotation_geloescht(self, datenbank):
+        """Eine Altersgrenze von null lässt nur die Untergrenze stehen."""
         conn, _, ordner = datenbank
         for _ in range(4):
-            erstelle_sicherung(conn=conn, ziel_ordner=ordner, behalten=2)
-        assert len(liste_sicherungen(ordner)) <= 2
+            erstelle_sicherung(conn=conn, ziel_ordner=ordner, behalten=2, max_alter_tage=0)
+        assert len(liste_sicherungen(ordner)) == 2
+
+    def test_frische_sicherungen_bleiben_trotz_grenze(self, datenbank):
+        """Die Regel greift nur bei alten Ständen — neue sind nie betroffen."""
+        conn, _, ordner = datenbank
+        for _ in range(4):
+            erstelle_sicherung(conn=conn, ziel_ordner=ordner, behalten=2, max_alter_tage=90)
+        assert len(liste_sicherungen(ordner)) == 4
+
+    def test_die_rotation_schont_die_neuesten(self, datenbank):
+        """Nach einer Pause darf der letzte Stand nicht mit verschwinden."""
+        import os
+
+        conn, _, ordner = datenbank
+        datei = erstelle_sicherung(conn=conn, ziel_ordner=ordner, max_alter_tage=90)
+        # So tun, als sei die Sicherung ein Jahr alt.
+        alt = time.time() - 365 * 86400
+        os.utime(datei, (alt, alt))
+
+        erstelle_sicherung(conn=conn, ziel_ordner=ordner, behalten=1, max_alter_tage=90)
+        # Eine der beiden bleibt in jedem Fall — die Untergrenze schützt sie.
+        assert len(liste_sicherungen(ordner)) >= 1
 
     def test_leerer_ordner_hat_keine_sicherungen(self, tmp_path):
         assert liste_sicherungen(tmp_path / "gibtsnicht") == []
@@ -169,6 +264,272 @@ class TestWiederherstellen:
     def test_fehlende_sicherung_wirft(self, tmp_path):
         with pytest.raises(Exception):
             stelle_wieder_her(tmp_path / "gibtsnicht.db", ziel=tmp_path / "ziel.db")
+
+
+class TestFaelligkeit:
+    """Wann die nächste automatische Sicherung ansteht.
+
+    Die Frage wird am **Dateisystem** entschieden und nicht an einem gemerkten
+    Zeitpunkt: Der jüngste vorhandene Stand sagt, wie lange es her ist. Damit stimmt
+    die Antwort auch nach einem Neustart, und es gibt keinen Zähler, der abdriften
+    kann.
+    """
+
+    STUNDE = 3600.0
+
+    @pytest.fixture
+    def ordner(self, tmp_path):
+        verzeichnis = tmp_path / "backups"
+        verzeichnis.mkdir()
+        return verzeichnis
+
+    def _lege_an(self, ordner, alter_stunden: float, jetzt: float, name: str = "s.db"):
+        datei = ordner / name
+        datei.write_text("x", encoding="utf-8")
+        wann = jetzt - alter_stunden * self.STUNDE
+        os.utime(datei, (wann, wann))
+        return datei
+
+    def test_ohne_sicherung_ist_es_faellig(self, ordner):
+        from zeiterfassung.services.backup import ist_faellig
+
+        assert ist_faellig(ordner, intervall_stunden=24, jetzt=1000.0) is True
+
+    def test_eine_junge_sicherung_verhindert_die_naechste(self, ordner):
+        from zeiterfassung.services.backup import ist_faellig
+
+        jetzt = 1_000_000.0
+        self._lege_an(ordner, alter_stunden=1, jetzt=jetzt)
+        assert ist_faellig(ordner, intervall_stunden=24, jetzt=jetzt) is False
+
+    def test_nach_ablauf_des_intervalls_ist_es_faellig(self, ordner):
+        from zeiterfassung.services.backup import ist_faellig
+
+        jetzt = 1_000_000.0
+        self._lege_an(ordner, alter_stunden=25, jetzt=jetzt)
+        assert ist_faellig(ordner, intervall_stunden=24, jetzt=jetzt) is True
+
+    def test_genau_auf_der_grenze_ist_es_faellig(self, ordner):
+        from zeiterfassung.services.backup import ist_faellig
+
+        jetzt = 1_000_000.0
+        self._lege_an(ordner, alter_stunden=24, jetzt=jetzt)
+        assert ist_faellig(ordner, intervall_stunden=24, jetzt=jetzt) is True
+
+    def test_die_neueste_sicherung_zaehlt(self, ordner):
+        """Liegen mehrere Stände da, entscheidet der jüngste."""
+        from zeiterfassung.services.backup import ist_faellig
+
+        jetzt = 1_000_000.0
+        self._lege_an(ordner, alter_stunden=100, jetzt=jetzt, name="alt.db")
+        self._lege_an(ordner, alter_stunden=2, jetzt=jetzt, name="neu.db")
+        assert ist_faellig(ordner, intervall_stunden=24, jetzt=jetzt) is False
+
+    def test_ein_fehlender_ordner_ist_kein_fehler(self, tmp_path):
+        from zeiterfassung.services.backup import ist_faellig
+
+        assert ist_faellig(tmp_path / "gibtsnicht", intervall_stunden=24, jetzt=1.0) is True
+
+    def test_ohne_jetzt_gilt_die_uhr(self, ordner):
+        from zeiterfassung.services.backup import ist_faellig
+
+        self._lege_an(ordner, alter_stunden=1, jetzt=time.time())
+        assert ist_faellig(ordner, intervall_stunden=24) is False
+
+
+class TestSichernMitEinstellungen:
+    """Die eine Stelle, an der eine Sicherung entsteht.
+
+    Alle Aufrufer gehen durch sie hindurch — Kürzel, Tray, Dialog, Zeitgeber und
+    Kommandozeile. Nur so wirkt die Einstellung überall gleich und kann nicht an
+    einer Stelle vergessen werden.
+    """
+
+    @pytest.fixture
+    def verbindung_mit_daten(self, tmp_path):
+        conn = verbindung.oeffne(tmp_path / "zeiterfassung.db")
+        migriere(conn)
+        repo_projekte.anlegen(conn, Projekt(name="Webseite"))
+        yield conn
+        conn.close()
+
+    def test_die_eingestellte_grenze_wird_angewandt(self, verbindung_mit_daten, tmp_path):
+        """Alte Sicherungen verschwinden, wenn die Grenze eng gesetzt ist.
+
+        Angelegt werden mehr als die Untergrenze, sonst schützte diese die alten
+        Stände und der Test zeigte nichts.
+        """
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.services.backup import (
+            STANDARD_BEHALTEN,
+            liste_sicherungen,
+            sichere_mit_einstellungen,
+        )
+
+        conn = verbindung_mit_daten
+        ordner = tmp_path / "backups"
+        vor_einem_jahr = time.time() - 400 * 86400
+
+        alte = []
+        for _ in range(STANDARD_BEHALTEN + 2):
+            pfad = sichere_mit_einstellungen(conn=conn, ziel_ordner=ordner)
+            os.utime(pfad, (vor_einem_jahr, vor_einem_jahr))
+            alte.append(pfad)
+
+        einstellungen.speichere_backup_alter(conn, 90)
+        neu = sichere_mit_einstellungen(conn=conn, ziel_ordner=ordner)
+
+        assert neu.exists()
+        # Übrig bleibt genau die Untergrenze: die neue Sicherung und die vier
+        # nächstjüngeren alten Stände. Alles darüber hinaus ist älter als 90 Tage.
+        uebrig = liste_sicherungen(ordner)
+        assert len(uebrig) == STANDARD_BEHALTEN, (
+            f"erwartet: {STANDARD_BEHALTEN} (die Untergrenze), gefunden: {len(uebrig)}"
+        )
+        assert neu in uebrig
+
+    def test_die_vorgabe_schont_junge_sicherungen(self, verbindung_mit_daten, tmp_path):
+        from zeiterfassung.services.backup import sichere_mit_einstellungen
+
+        conn = verbindung_mit_daten
+        ordner = tmp_path / "backups"
+        erste = sichere_mit_einstellungen(conn=conn, ziel_ordner=ordner)
+        zweite = sichere_mit_einstellungen(conn=conn, ziel_ordner=ordner)
+
+        assert erste.exists()
+        assert zweite.exists()
+
+
+class TestAlterseinstellung:
+    """Wie alt eine Sicherung werden darf, ist einstellbar.
+
+    Die Vorgabe von 90 Tagen soll verhindern, dass der Sicherungsordner durch die
+    automatischen Sicherungen immer weiter anwächst.
+    """
+
+    @pytest.fixture
+    def conn(self, tmp_path):
+        verbindung_ = verbindung.oeffne(tmp_path / "zeiterfassung.db")
+        migriere(verbindung_)
+        yield verbindung_
+        verbindung_.close()
+
+    def test_die_vorgabe_ist_neunzig_tage(self, conn):
+        from zeiterfassung.services import einstellungen
+
+        assert einstellungen.lade_backup_alter(conn) == 90
+
+    def test_einstellen_und_wieder_lesen(self, conn):
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.speichere_backup_alter(conn, 30)
+        assert einstellungen.lade_backup_alter(conn) == 30
+
+    def test_null_ist_erlaubt(self, conn):
+        """Null heißt: nur die Untergrenze bleibt — der Nutzer will nichts Altes."""
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.speichere_backup_alter(conn, 0)
+        assert einstellungen.lade_backup_alter(conn) == 0
+
+    def test_ein_unsinniger_wert_faellt_auf_die_vorgabe_zurueck(self, conn):
+        from zeiterfassung.db import repo_einstellungen
+        from zeiterfassung.services import einstellungen
+
+        repo_einstellungen.schreiben(conn, einstellungen.SCHLUESSEL_BACKUP_ALTER, "keine Zahl")
+        assert einstellungen.lade_backup_alter(conn) == 90
+
+    def test_ein_negativer_wert_loescht_nicht_alles(self, conn):
+        """Ein negativer Wert hieße „alles ist zu alt" — das darf nicht durchgehen."""
+        from zeiterfassung.db import repo_einstellungen
+        from zeiterfassung.services import einstellungen
+
+        repo_einstellungen.schreiben(conn, einstellungen.SCHLUESSEL_BACKUP_ALTER, -5)
+        assert einstellungen.lade_backup_alter(conn) == 90
+
+    def test_ein_negativer_wert_laesst_sich_gar_nicht_erst_speichern(self, conn):
+        """Der Schutz muss beim Schreiben greifen, nicht erst beim Lesen.
+
+        Sonst stünde der Wert in der Datenbank, und jede andere Stelle, die ihn
+        liest, müsste denselben Schutz noch einmal einbauen.
+        """
+        from zeiterfassung.domain.fehler import DomaenenFehler
+        from zeiterfassung.services import einstellungen
+
+        with pytest.raises(DomaenenFehler) as fehler:
+            einstellungen.speichere_backup_alter(conn, -1)
+        assert "negativ" in str(fehler.value)
+
+        # Und der gespeicherte Wert ist unverändert geblieben.
+        assert einstellungen.lade_backup_alter(conn) == 90
+
+    def test_die_einstellung_wirkt_auf_die_rotation(self, datenbank_mit_alter):
+        """Der eingestellte Wert muss auch ankommen — nicht nur gespeichert werden.
+
+        ``behalten=0`` schaltet die Untergrenze ab, damit hier allein die
+        Altersgrenze zu sehen ist.
+        """
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.services.backup import erstelle_sicherung
+
+        conn, ordner, alte_datei = datenbank_mit_alter
+        einstellungen.speichere_backup_alter(conn, 30)
+
+        # Mit 30 Tagen ist die ein Jahr alte Sicherung fällig.
+        erstelle_sicherung(
+            conn=conn,
+            ziel_ordner=ordner,
+            behalten=0,
+            max_alter_tage=einstellungen.lade_backup_alter(conn),
+        )
+        assert not alte_datei.exists()
+
+    def test_die_untergrenze_schuetzt_vor_der_eigenen_einstellung(self, datenbank_mit_alter):
+        """Auch bei strenger Altersgrenze bleibt der letzte Stand stehen.
+
+        Wer die Dauer auf null setzt, will alte Stände los — aber nicht den letzten.
+        Sonst stünde er nach einer Pause ohne jede Sicherung da.
+        """
+        from zeiterfassung.services.backup import STANDARD_BEHALTEN, erstelle_sicherung
+
+        conn, ordner, alte_datei = datenbank_mit_alter
+        erstelle_sicherung(
+            conn=conn, ziel_ordner=ordner, max_alter_tage=0, behalten=STANDARD_BEHALTEN
+        )
+        assert alte_datei.exists()
+
+    def test_eine_grosse_einstellung_schont_auch_alte_sicherungen(self, datenbank_mit_alter):
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.services.backup import erstelle_sicherung
+
+        conn, ordner, alte_datei = datenbank_mit_alter
+        einstellungen.speichere_backup_alter(conn, 400)
+
+        erstelle_sicherung(
+            conn=conn,
+            ziel_ordner=ordner,
+            behalten=0,
+            max_alter_tage=einstellungen.lade_backup_alter(conn),
+        )
+        assert alte_datei.exists(), "die Sicherung ist jünger als eingestellt"
+
+    @pytest.fixture
+    def datenbank_mit_alter(self, tmp_path):
+        """Eine Datenbank samt einer Sicherung, die ein Jahr alt ist."""
+        import os
+        import time as zeit
+
+        pfad = tmp_path / "zeiterfassung.db"
+        conn = verbindung.oeffne(pfad)
+        migriere(conn)
+        repo_projekte.anlegen(conn, Projekt(name="Webseite"))
+
+        from zeiterfassung.services.backup import erstelle_sicherung
+
+        alte = erstelle_sicherung(conn=conn, ziel_ordner=tmp_path / "backups")
+        vor_einem_jahr = zeit.time() - 365 * 86400
+        os.utime(alte, (vor_einem_jahr, vor_einem_jahr))
+        return conn, tmp_path / "backups", alte
 
 
 class TestAeltereSchemaversion:

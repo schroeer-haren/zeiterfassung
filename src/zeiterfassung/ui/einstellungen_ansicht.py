@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -247,44 +248,64 @@ class EinstellungenAnsicht(QWidget):
     def _aktualisiere_installation(self) -> None:
         """Zeigt den Zustand und beschriftet den Knopf mit der nächsten Handlung.
 
-        Gefragt wird das **System** (liegt das Kommando im Suchpfad?), nicht eine
-        gespeicherte Einstellung: Wer das Kommando von Hand entfernt hat, würde
-        sonst dauerhaft etwas Falsches lesen.
+        Gefragt wird das **System** — liegt das Kommando im Suchpfad, steht die
+        Anwendung in der Suche? Eine gespeicherte Einstellung würde dauerhaft etwas
+        Falsches behaupten, sobald jemand von Hand nachhilft.
+
+        Beide Zustände stehen untereinander, weil beide zusammengehören: Das Kommando
+        allein findet keine Systemsuche, und der Sucheintrag ohne Kommando liefe ins
+        Leere.
         """
         from zeiterfassung.services import installation
 
         eingerichtet = installation.ist_eingerichtet()
+        verknuepft = installation.ist_verknuepft()
+        zeilen = []
+
         if eingerichtet:
             kommando = installation.finde_kommando()
-            self.anzeige_installation.setText(
-                f"Eingerichtet als Kommando <b>{installation.KOMMANDONAME}</b> — "
-                f"die Anwendung lässt sich jederzeit damit starten.<br>"
+            zeilen.append(
+                f"✓ Kommando <b>{installation.KOMMANDONAME}</b> — "
                 f"<span>{kommando}</span>"
             )
-            self.knopf_installation.setText("Deinstallieren")
-            self.knopf_installation.setToolTip(
-                "Entfernt das Kommando. Die erfassten Daten bleiben erhalten."
+        else:
+            grund = (
+                " Die Anwendung läuft gerade aus dem Quellordner."
+                if installation.laeuft_aus_quellordner()
+                else ""
+            )
+            zeilen.append(
+                f"✗ Kein Kommando im Suchpfad.{grund} Ohne es hat auch der "
+                "automatische Start beim Anmelden nichts, was er starten könnte."
+            )
+
+        if verknuepft:
+            zeilen.append(
+                f"✓ In der Suche des Systems eingetragen "
+                f"(<i>{installation.beschreibe_verknuepfung()}</i>) — dort lässt sich "
+                "die Anwendung finden und starten."
             )
         else:
-            laeuft_aus_quellen = installation.laeuft_aus_quellordner()
-            if laeuft_aus_quellen:
-                text = (
-                    "Nicht eingerichtet. Die Anwendung läuft gerade aus dem "
-                    "Quellordner — sie ist damit nicht im Suchpfad, und der "
-                    "automatische Start beim Anmelden hat nichts, was er starten "
-                    "könnte."
-                )
-            else:
-                text = (
-                    "Nicht eingerichtet. Das Kommando ist nicht im Suchpfad zu "
-                    "finden."
-                )
-            self.anzeige_installation.setText(text)
+            zeilen.append(
+                "✗ Nicht in der Suche des Systems. Über Spotlight, das Startmenü "
+                "oder die Anwendungsübersicht ist die Anwendung damit nicht zu "
+                "finden."
+            )
+
+        self.anzeige_installation.setText("<br>".join(zeilen))
+        self.anzeige_installation.setTextFormat(Qt.TextFormat.RichText)
+
+        if eingerichtet:
+            self.knopf_installation.setText("Deinstallieren")
+            self.knopf_installation.setToolTip(
+                "Entfernt Kommando und Sucheintrag. Die erfassten Daten bleiben erhalten."
+            )
+        else:
             self.knopf_installation.setText("Installieren")
             self.knopf_installation.setToolTip(
-                f"Richtet die Anwendung als Kommando „{installation.KOMMANDONAME}“ ein."
+                f"Richtet die Anwendung als Kommando „{installation.KOMMANDONAME}“ ein "
+                "und trägt sie in die Suche des Systems ein."
             )
-        self.anzeige_installation.setTextFormat(Qt.TextFormat.RichText)
 
     def _installationsknopf_gedrueckt(self) -> None:
         """Je nach Zustand einrichten oder entfernen."""
@@ -296,25 +317,32 @@ class EinstellungenAnsicht(QWidget):
             self._installiere()
 
     def _installiere(self) -> None:
-        """Richtet die Anwendung als Kommando ein.
+        """Richtet Kommando und Sucheintrag ein.
 
-        Der Aufruf dauert einige Sekunden — uv prüft die Abhängigkeiten und legt das
-        Kommando an. Solange bleibt der Knopf gesperrt, damit nicht zwei Läufe
-        gleichzeitig über dieselbe Installation gehen.
+        Erst das Kommando — ohne es hätte der Sucheintrag nichts, worauf er zeigen
+        könnte. Scheitert der Sucheintrag danach, ist das Kommando trotzdem
+        eingerichtet; das wird auch so gemeldet.
         """
         from zeiterfassung.services import installation
 
+        def beide() -> str | None:
+            fehler = installation.installiere()
+            if fehler is not None:
+                return fehler
+            return installation.richte_verknuepfung_ein()
+
         self._mit_wartenkennung(
             "Wird eingerichtet …",
-            lambda: installation.installiere(),
+            beide,
             erfolg=(
-                f"Eingerichtet. Die Anwendung lässt sich jetzt über das Kommando "
-                f"„{installation.KOMMANDONAME}“ starten."
+                f"Eingerichtet. Die Anwendung lässt sich über das Kommando "
+                f"„{installation.KOMMANDONAME}“ starten und über die Suche des "
+                "Systems finden."
             ),
         )
 
     def _deinstalliere(self) -> None:
-        """Entfernt das Kommando, nach Rückfrage."""
+        """Entfernt Sucheintrag und Kommando, nach Rückfrage."""
         from zeiterfassung.services import installation
 
         autostart_aktiv = self._autostart_ist_aktiv()
@@ -327,8 +355,9 @@ class EinstellungenAnsicht(QWidget):
         antwort = QMessageBox.question(
             self,
             "Deinstallieren",
-            f"Das Kommando „{installation.KOMMANDONAME}“ wird aus dem Suchpfad "
-            "entfernt.\n\n"
+            f"Die Anwendung wird aus der Suche des Systems und aus dem Suchpfad "
+            "entfernt. Das Kommando "
+            f"„{installation.KOMMANDONAME}“ gibt es danach nicht mehr.\n\n"
             "Die erfassten Daten bleiben erhalten — Projekte, Zeiten und Sicherungen "
             "sind davon nicht betroffen." + zusatz + "\n\nFortfahren?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -337,9 +366,17 @@ class EinstellungenAnsicht(QWidget):
         if antwort != QMessageBox.StandardButton.Yes:
             return
 
+        def beide() -> str | None:
+            # Erst der Sucheintrag: Zeigt er noch auf das Kommando, während dieses
+            # schon weg ist, bliebe ein Eintrag stehen, der beim Anklicken nichts tut.
+            fehler = installation.entferne_verknuepfung()
+            if fehler is not None:
+                return fehler
+            return installation.deinstalliere()
+
         self._mit_wartenkennung(
             "Wird entfernt …",
-            lambda: installation.deinstalliere(),
+            beide,
             erfolg=(
                 "Entfernt. Die erfassten Daten sind unberührt geblieben."
                 + (" Der automatische Start wurde abgeschaltet." if autostart_aktiv else "")
@@ -409,6 +446,17 @@ class EinstellungenAnsicht(QWidget):
         ):
             self.feld_sicherungsintervall.addItem(beschriftung, stunden)
         formular.addRow("Automatisch sichern", self.feld_sicherungsintervall)
+
+        self.feld_sicherungsalter = QSpinBox()
+        self.feld_sicherungsalter.setRange(0, 3650)
+        self.feld_sicherungsalter.setSuffix(" Tage")
+        self.feld_sicherungsalter.setSpecialValueText("nur die neuesten behalten")
+        self.feld_sicherungsalter.setToolTip(
+            "Sicherungen, die älter sind, werden beim Anlegen einer neuen entfernt. "
+            "So wächst der Ordner nicht unbegrenzt. Die neuesten bleiben in jedem "
+            "Fall — ein alter Stand ist besser als keiner."
+        )
+        formular.addRow("Aufbewahren für", self.feld_sicherungsalter)
         layout.addLayout(formular)
 
         self.anzeige_sicherungen = QLabel()
@@ -514,6 +562,8 @@ class EinstellungenAnsicht(QWidget):
         if stelle >= 0:
             self.feld_sicherungsintervall.setCurrentIndex(stelle)
 
+        self.feld_sicherungsalter.setValue(einstellungen.lade_backup_alter(self.kontext.conn))
+
         self.feld_hotkey.setKeySequence(
             QKeySequence(einstellungen.lade_globalen_hotkey(self.kontext.conn))
         )
@@ -542,6 +592,9 @@ class EinstellungenAnsicht(QWidget):
                 einstellungen.SCHLUESSEL_BACKUP_INTERVALL,
                 str(self.feld_sicherungsintervall.currentData()),
             ),
+        )
+        einstellungen.speichere_backup_alter(
+            self.kontext.conn, self.feld_sicherungsalter.value()
         )
         self.kontext.conn.commit()
 

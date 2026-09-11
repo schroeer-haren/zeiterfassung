@@ -40,6 +40,13 @@ __all__ = [
 ]
 
 
+#: Die Paketdaten mit den Symbolen. Bewusst hier und nicht in ``ui/symbole``: Auch
+#: die Systemhüllen brauchen den Pfad — ein App-Bündel und eine Verknüpfung bekommen
+#: ihr Symbol aus denselben Dateien —, und ``system/`` soll nichts aus ``ui/``
+#: importieren.
+RESSOURCEN = Path(__file__).resolve().parent / "ressourcen"
+
+
 def datenverzeichnis() -> Path:
     """Das Standard-Datenverzeichnis der Anwendung.
 

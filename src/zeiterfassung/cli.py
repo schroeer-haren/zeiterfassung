@@ -42,9 +42,9 @@ def _befehl_db_info(_args: argparse.Namespace) -> int:
 
 def _befehl_backup(_args: argparse.Namespace) -> int:
     """Legt sofort eine Sicherung an."""
-    from zeiterfassung.services.backup import erstelle_sicherung
+    from zeiterfassung.services.backup import sichere_mit_einstellungen
 
-    ziel = erstelle_sicherung()
+    ziel = sichere_mit_einstellungen()
     print(f"Sicherung angelegt: {ziel}")
     return 0
 

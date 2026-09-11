@@ -156,6 +156,65 @@ def deinstalliere() -> str | None:
     return None
 
 
+def richte_verknuepfung_ein() -> str | None:
+    """Trägt die Anwendung in die Suche des Systems ein.
+
+    Ein Kommando im Suchpfad findet keine Systemsuche: Spotlight durchsucht seinen
+    Index, Windows das Startmenü, GNOME die Anwendungsübersicht — ``~/.local/bin``
+    kommt in keinem davon vor. Erst der Eintrag macht aus dem Kommando ein Programm,
+    das man findet.
+
+    Gibt ``None`` zurück, wenn es geklappt hat — sonst eine deutsche Meldung. Ein
+    Fehlschlag ist kein Beinbruch: Die Anwendung bleibt über ihr Kommando startbar.
+    """
+    kommando = finde_kommando()
+    if kommando is None:
+        return "Es ist kein eingerichtetes Kommando vorhanden."
+
+    try:
+        from zeiterfassung.system.verknuepfung import backend
+
+        backend().richte_ein(kommando)
+    except Exception as fehler:  # noqa: BLE001 — jede Ursache soll sichtbar werden
+        return f"Der Eintrag in der Suche ließ sich nicht anlegen: {fehler}"
+    return None
+
+
+def entferne_verknuepfung() -> str | None:
+    """Nimmt die Anwendung wieder aus der Suche des Systems heraus."""
+    try:
+        from zeiterfassung.system.verknuepfung import backend
+
+        backend().entferne()
+    except Exception as fehler:  # noqa: BLE001
+        return f"Der Eintrag in der Suche ließ sich nicht entfernen: {fehler}"
+    return None
+
+
+def ist_verknuepft() -> bool:
+    """Sagt, ob die Anwendung in der Suche des Systems steht.
+
+    Gefragt wird das System, nicht eine Einstellung — wer das Bündel von Hand
+    gelöscht hat, soll das in den Einstellungen sehen.
+    """
+    try:
+        from zeiterfassung.system.verknuepfung import backend
+
+        return backend().ist_eingerichtet()
+    except Exception:  # noqa: BLE001 — auf unbekannten Systemen still bleiben
+        return False
+
+
+def beschreibe_verknuepfung() -> str:
+    """Wie der Eintrag heißt — in der Sprache des jeweiligen Systems."""
+    try:
+        from zeiterfassung.system.verknuepfung import backend
+
+        return backend().beschreibung
+    except Exception:  # noqa: BLE001
+        return "Auf diesem System nicht verfügbar"
+
+
 def starte_eingerichtete() -> str | None:
     """Startet die eingerichtete Fassung als eigenständigen Prozess.
 

@@ -353,6 +353,94 @@ def _mit_run(run) -> object:
     return ersatz
 
 
+class TestVerknuepfung:
+    """Der Eintrag in der Suche des Systems.
+
+    Ein Kommando im Suchpfad findet keine Systemsuche — erst der Eintrag macht
+    daraus ein Programm, das man findet. Diese Tests fassen nichts am System an.
+    """
+
+    @pytest.fixture
+    def kommando(self, tmp_path, monkeypatch):
+        pfad = tmp_path / "zeiterfassung"
+        pfad.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (pfad,))
+        return pfad
+
+    @pytest.fixture
+    def scheinbackend(self, monkeypatch):
+        """Ein Backend, das nur mitschreibt, was verlangt wurde."""
+        from zeiterfassung.system import verknuepfung
+
+        gerufen: list[tuple[str, object]] = []
+
+        class Schein:
+            beschreibung = "Eintrag in der Suche"
+
+            def ist_eingerichtet(self):
+                return any(name == "richte_ein" for name, _ in gerufen)
+
+            def richte_ein(self, ausfuehrbar):
+                gerufen.append(("richte_ein", ausfuehrbar))
+
+            def entferne(self):
+                gerufen.append(("entferne", None))
+
+        monkeypatch.setattr(verknuepfung, "backend", lambda *_a, **_k: Schein())
+        return gerufen
+
+    def test_einrichten_uebergibt_das_kommando(self, kommando, scheinbackend):
+        """Der Eintrag muss auf das Kommando zeigen — nicht auf den Quellordner."""
+        assert installation.richte_verknuepfung_ein() is None
+        assert scheinbackend == [("richte_ein", kommando)]
+
+    def test_ohne_kommando_gibt_es_eine_meldung(self, tmp_path, monkeypatch, scheinbackend):
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (tmp_path / "weg",))
+        meldung = installation.richte_verknuepfung_ein()
+        assert meldung is not None
+        assert "Kommando" in meldung
+        assert scheinbackend == [], "ohne Kommando wurde trotzdem etwas angelegt"
+
+    def test_ein_fehler_wird_gemeldet(self, kommando, monkeypatch):
+        from zeiterfassung.system import verknuepfung
+
+        class Scheitert:
+            beschreibung = "kaputt"
+
+            def ist_eingerichtet(self):
+                return False
+
+            def richte_ein(self, ausfuehrbar):
+                raise RuntimeError("Keine Berechtigung")
+
+            def entferne(self):
+                pass
+
+        monkeypatch.setattr(verknuepfung, "backend", lambda *_a, **_k: Scheitert())
+
+        meldung = installation.richte_verknuepfung_ein()
+        assert meldung is not None
+        assert "Keine Berechtigung" in meldung
+
+    def test_entfernen_wird_gerufen(self, scheinbackend):
+        assert installation.entferne_verknuepfung() is None
+        assert scheinbackend == [("entferne", None)]
+
+    def test_der_zustand_wird_beim_system_erfragt(self, kommando, scheinbackend):
+        """Nicht aus einer Einstellung abgeleitet, sondern nachgesehen.
+
+        Wer das Bündel von Hand löscht, soll das in den Einstellungen sehen — eine
+        gespeicherte Angabe würde dauerhaft etwas Falsches behaupten.
+        """
+        assert installation.ist_verknuepft() is False
+
+        installation.richte_verknuepfung_ein()
+        assert installation.ist_verknuepft() is True
+
+    def test_die_beschreibung_kommt_vom_backend(self, scheinbackend):
+        assert installation.beschreibe_verknuepfung() == "Eintrag in der Suche"
+
+
 class TestStarten:
     def test_ohne_kommando_gibt_es_eine_meldung(self, tmp_path, monkeypatch):
         monkeypatch.setattr(installation, "kommandopfade", lambda: (tmp_path / "weg",))

@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any
 
 from zeiterfassung.db import repo_einstellungen
+from zeiterfassung.domain.fehler import DomaenenFehler
 from zeiterfassung.domain.modelle import (
     Arbeitszeit,
     HALBTAGE_PRO_TAG,
@@ -31,7 +32,7 @@ SCHLUESSEL_UEBERTRAG = "urlaub.uebertrag_halbtage"
 SCHLUESSEL_UEBERSTUNDEN_START = "arbeitszeit.ueberstunden_start_min"
 SCHLUESSEL_KRANKHEIT_NULL = "arbeitszeit.krankheit_setzt_soll_auf_null"
 SCHLUESSEL_BACKUP_INTERVALL = "backup.intervall_stunden"
-SCHLUESSEL_BACKUP_ANZAHL = "backup.anzahl_behalten"
+SCHLUESSEL_BACKUP_ALTER = "backup.max_alter_tage"
 SCHLUESSEL_HOTKEY = "hotkey.fenster_oeffnen"
 SCHLUESSEL_AUTOSTART = "autostart.aktiv"
 SCHLUESSEL_DARSTELLUNG = "darstellung.modus"
@@ -40,7 +41,9 @@ SCHLUESSEL_UEBLICHE_ENDE = "arbeitszeit.uebliche_ende_min"
 
 #: Voreinstellungen für Werte, die nicht zur Arbeitszeit gehören.
 STANDARD_BACKUP_INTERVALL_STUNDEN = 24
-STANDARD_BACKUP_ANZAHL = 30
+#: Wie alt eine Sicherung standardmäßig höchstens werden darf, in Tagen. Ohne
+#: Grenze würde der Ordner durch die automatischen Sicherungen stetig wachsen.
+STANDARD_BACKUP_ALTER_TAGE = 90
 STANDARD_HOTKEY = ""
 
 #: Der übliche Arbeitsrahmen: 7:00 bis 18:00. Er dient als Vorbelegung neuer
@@ -203,6 +206,19 @@ def lade_backup_intervall(conn: sqlite3.Connection) -> int:
     return _als_zahl(conn, SCHLUESSEL_BACKUP_INTERVALL, STANDARD_BACKUP_INTERVALL_STUNDEN)
 
 
-def lade_backup_anzahl(conn: sqlite3.Connection) -> int:
-    """Wie viele Sicherungen aufbewahrt werden."""
-    return _als_zahl(conn, SCHLUESSEL_BACKUP_ANZAHL, STANDARD_BACKUP_ANZAHL)
+def lade_backup_alter(conn: sqlite3.Connection) -> int:
+    """Wie alt eine Sicherung höchstens werden darf, in Tagen.
+
+    Das ist die Regel, nach der alte Sicherungen entfernt werden. Eine negative
+    Angabe wird wie die Vorgabe behandelt: Sie hieße „alles ist zu alt" und würde
+    beim nächsten Sichern den ganzen Ordner leeren.
+    """
+    tage = _als_zahl(conn, SCHLUESSEL_BACKUP_ALTER, STANDARD_BACKUP_ALTER_TAGE)
+    return tage if tage >= 0 else STANDARD_BACKUP_ALTER_TAGE
+
+
+def speichere_backup_alter(conn: sqlite3.Connection, tage: int) -> None:
+    """Speichert die Altersgrenze. Negative Angaben werden nicht übernommen."""
+    if tage < 0:
+        raise DomaenenFehler("Die Aufbewahrungsdauer darf nicht negativ sein.")
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_BACKUP_ALTER, int(tage))

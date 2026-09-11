@@ -147,6 +147,27 @@ Stand und legt vorher eine Sicherung an. Ein händisches Eingreifen ist nicht n�
 > Tastenkürzel danach nicht mehr auslöst: in den Systemeinstellungen einmal
 > entfernen und neu hinzufügen.
 
+## In der Systemsuche auffindbar
+
+Ein Kommando in `~/.local/bin` findet **keine** Systemsuche — Spotlight durchsucht
+seinen Index, Windows das Startmenü, GNOME die Anwendungsübersicht, und dieser Ordner
+kommt in keinem davon vor. Beim Einrichten legt die Anwendung deshalb an, was das
+jeweilige System dort erwartet:
+
+| System | Was entsteht | Wo |
+|---|---|---|
+| macOS | App-Bündel `Zeiterfassung.app` | `~/Applications` |
+| Windows | Verknüpfung `Zeiterfassung.lnk` | Startmenü des Benutzers |
+| Linux | `de.zeiterfassung.app.desktop` + Symbole | `~/.local/share/applications`, `~/.local/share/icons/hicolor` |
+
+Danach lässt sich die Anwendung über Spotlight (⌘+Leertaste), das Startmenü oder die
+Anwendungsübersicht finden und starten. In den Einstellungen unter *Installation*
+steht, ob beides eingerichtet ist — Kommando **und** Sucheintrag.
+
+> **macOS:** Wird die Anwendung aus dem Bündel gestartet, gilt sie dem System als
+> **andere** Anwendung als beim Start aus dem Terminal. Das globale Tastenkürzel
+> braucht die Freigabe für die Bedienungshilfen deshalb unter Umständen erneut.
+
 ## Deinstallieren
 
 Am einfachsten über die Oberfläche: *Einstellungen → Installation*. Der Knopf trägt
@@ -256,12 +277,17 @@ anzeigen …*. Der Dialog zeigt jede Sicherung mit Zeitpunkt, Größe und Datein
 bietet drei Handlungen: **Jetzt sichern**, **Einspielen …** und **Ordner öffnen**.
 Der Ordner lässt sich auch direkt aus den Einstellungen öffnen.
 
-- **Beim Start und automatisch** im eingestellten Abstand, dazu von Hand über `⌘S`.
+- **Automatisch** im eingestellten Abstand, dazu von Hand über `⌘S`.
 - **Vor jeder Schemaänderung** legt die Anwendung von selbst eine Sicherung an,
   bevor sie die Datenbank fortschreibt.
 - Gesichert wird über die Sicherungsfunktion von SQLite, nicht durch Kopieren der
   Datei — nur so ist der Stand auch bei laufender Anwendung in sich stimmig.
-- Aufbewahrt werden die letzten 30 Sicherungen; ältere werden entfernt.
+- **Aufbewahrt wird, was jünger ist als die eingestellte Dauer** (Vorgabe: 90 Tage,
+  einstellbar). Maßgeblich ist das Alter und nicht eine Anzahl: Bei stündlicher
+  Sicherung wären dreißig Stände gut einen Tag tief, bei wöchentlicher ein halbes
+  Jahr — eine Zeitspanne ist das, was man im Kopf hat.
+- Die fünf neuesten bleiben **in jedem Fall**. Sonst würde eine längere Pause die
+  letzte Sicherung wegräumen, und ein alter Stand ist immer noch besser als keiner.
 - Beim Einspielen wird der bisherige Stand beiseitegelegt, damit sich ein
   versehentliches Wiederherstellen rückgängig machen lässt.
 

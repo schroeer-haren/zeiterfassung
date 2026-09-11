@@ -26,11 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from zeiterfassung.services.backup import (
-    STANDARD_BEHALTEN,
-    erstelle_sicherung,
-    liste_sicherungen,
-)
+from zeiterfassung.services.backup import liste_sicherungen, sichere_mit_einstellungen
 from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
 from zeiterfassung.services.kontext import Kontext
 
@@ -66,10 +62,15 @@ class SicherungDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.services.backup import STANDARD_BEHALTEN
+
+        tage = einstellungen.lade_backup_alter(self.kontext.conn)
         erklaerung = QLabel(
             "Sicherungen liegen als Dateien neben der Datenbank und bleiben auch "
-            "beim Zurücksetzen erhalten. Aufbewahrt werden die letzten "
-            f"{STANDARD_BEHALTEN}; ältere werden beim Anlegen einer neuen entfernt."
+            "beim Zurücksetzen erhalten. Aufbewahrt werden alle Stände der letzten "
+            f"{tage} Tage; die {STANDARD_BEHALTEN} neuesten bleiben in jedem Fall. "
+            "Die Dauer lässt sich in den Einstellungen ändern."
         )
         erklaerung.setWordWrap(True)
         erklaerung.setEnabled(False)
@@ -167,7 +168,7 @@ class SicherungDialog(QDialog):
 
     def _sichere(self) -> None:
         try:
-            ziel = erstelle_sicherung(conn=self.kontext.conn)
+            ziel = sichere_mit_einstellungen(conn=self.kontext.conn)
         except Exception as fehler:  # noqa: BLE001 — jede Ursache soll sichtbar werden
             QMessageBox.warning(self, "Sicherung", f"Die Sicherung ist fehlgeschlagen:\n\n{fehler}")
             return

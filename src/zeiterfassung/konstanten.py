@@ -8,6 +8,13 @@ APP_NAME = "Zeiterfassung"
 APP_ID = "zeiterfassung"
 ORG_NAME = "Zeiterfassung"
 
+#: Kennung in umgekehrter Domain-Schreibweise. Sie identifiziert die Anwendung
+#: gegenüber dem Betriebssystem und steht an drei Stellen: als ``CFBundleIdentifier``
+#: im macOS-Bündel, als ``AppUserModelID`` unter Windows und als Namensgeber des
+#: Freedesktop-Eintrags unter Linux. Einmal festgelegt, darf sie sich nicht mehr
+#: ändern — das System erkennt eine aktualisierte Fassung sonst als andere Anwendung.
+BUNDLE_ID = "de.zeiterfassung.app"
+
 DB_DATEINAME = "zeiterfassung.db"
 BACKUP_ORDNER = "backups"
 CONFIG_DATEINAME = "config.json"
