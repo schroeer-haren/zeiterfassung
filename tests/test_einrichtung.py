@@ -179,17 +179,6 @@ class TestMarke:
 
         assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
 
-    def test_auch_beim_wegklicken_wird_sie_gesetzt(self, dialog, kontext):
-        """Sonst käme der Dialog bei jedem Start wieder — das wäre aufdringlich.
-
-        Wer ihn wegklickt, hat ihn gesehen; noch einmal aufzudrängen hilft niemandem.
-        """
-        from zeiterfassung.services import einstellungen
-
-        dialog.reject()
-
-        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
-
     def test_beim_oeffnen_ueber_das_menue_bleibt_sie_gesetzt(self, dialog, kontext):
         from zeiterfassung.services import einstellungen
 
@@ -199,7 +188,67 @@ class TestMarke:
         assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
 
 
+class TestPflicht:
+    """Die Einrichtung lässt sich nicht überspringen.
+
+    Sie erscheint beim ersten Start und nach dem Zurücksetzen — in beiden Fällen
+    ist nichts eingestellt, und die Auswertungen hätten ohne Angaben keinen Bezug.
+    Der Dialog hat deshalb genau einen Weg: einrichten.
+    """
+
+    def test_es_gibt_keinen_spaeter_knopf(self, dialog):
+        assert not hasattr(dialog, "knopf_spaeter"), (
+            "ein „Später“ lädt dazu ein, die Einrichtung zu überspringen"
+        )
+
+    def test_abbrechen_schliesst_nicht(self, dialog, kontext):
+        """Der Weg über Escape ist versperrt.
+
+        Geprüft wird das Signal, nicht ``result()``: Ein nie geöffneter Dialog hat
+        ebenfalls den Rückgabewert 0 — die beiden Fälle ließen sich sonst nicht
+        unterscheiden.
+        """
+        abgelehnt = []
+        dialog.rejected.connect(lambda: abgelehnt.append(True))
+
+        dialog.reject()
+
+        assert abgelehnt == [], "der Dialog ließ sich abbrechen"
+        # Und er ist danach noch benutzbar: Einrichten führt zum Ziel.
+        dialog._richte_ein()
+        assert dialog.result() != 0
+
+    def test_das_fenster_laesst_sich_nicht_schliessen(self, dialog):
+        from PySide6.QtGui import QCloseEvent
+
+        ereignis = QCloseEvent()
+        dialog.closeEvent(ereignis)
+
+        assert not ereignis.isAccepted(), "das Fenster ließ sich wegklicken"
+
+    def test_einrichten_schliesst(self, dialog, kontext):
+        from PySide6.QtWidgets import QDialog
+
+        from zeiterfassung.services import einstellungen
+
+        dialog._richte_ein()
+
+        assert dialog.result() == QDialog.DialogCode.Accepted
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
+
+
 class TestVorgaben:
+    def test_das_vorgabe_bundesland_ist_niedersachsen(self, dialog):
+        """Die Vorgabe muss zum Ort passen — sonst stimmen die Feiertage nicht."""
+        from zeiterfassung.konstanten import BUNDESLAENDER, STANDARD_BUNDESLAND
+
+        assert STANDARD_BUNDESLAND == "NI"
+        assert BUNDESLAENDER["NI"] == "Niedersachsen"
+
+    def test_das_bundesland_steht_vorne_im_dialog(self, dialog):
+        stelle = dialog.auswahl_bundesland.currentIndex()
+        assert dialog.auswahl_bundesland.itemData(stelle) == "NI"
+
     def test_wochenarbeitszeit_ist_vierzig_stunden(self, dialog):
         assert dialog.feld_wochenarbeitszeit.minuten() == 2400
 

@@ -57,7 +57,7 @@ BUNDESLAENDER = {
     "TH": "Thüringen",
 }
 
-STANDARD_BUNDESLAND = "NW"
+STANDARD_BUNDESLAND = "NI"
 
 
 # -- Darstellung --------------------------------------------------------------

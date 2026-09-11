@@ -4,9 +4,13 @@ Er erscheint genau einmal — wenn die Datenbank neu angelegt wurde. Danach läs
 sich über das Hilfemenü erneut aufrufen, drängt sich aber nicht wieder auf.
 
 **Der Leitgedanke:** Wer diesen Dialog einfach durchklickt, soll danach eine
-funktionierende Installation haben. Alle Vorgaben sind bereits richtig gewählt, jede
-Zeile erklärt ihre Folge statt nur eine Einstellung zu benennen, und „Später" ist
-gleichwertig zu „Einrichten" — nichts ist Pflicht.
+funktionierende Einrichtung haben. Alle Vorgaben sind bereits richtig gewählt, und
+jede Zeile erklärt ihre Folge statt nur eine Einstellung zu benennen.
+
+**Er ist Pflicht.** Er erscheint beim ersten Start und nach dem Zurücksetzen — in
+beiden Fällen ist nichts eingestellt, und die Auswertungen hätten ohne Angaben
+keinen Bezug. Wer ihn wegklickt, bekäme Zahlen zu sehen, die auf Vorgaben beruhen,
+von denen er nichts weiß. Deshalb gibt es genau einen Weg: einrichten.
 """
 
 from __future__ import annotations
@@ -102,17 +106,16 @@ class EinrichtungsDialog(QDialog):
         layout.addWidget(self._karte_betrieb())
         layout.addStretch()
 
+        # Nur ein Weg: einrichten. Die Einrichtung erscheint beim ersten Start und
+        # nach dem Zurücksetzen — in beiden Fällen ist nichts eingestellt, und die
+        # Auswertungen hätten ohne Angaben keinen Bezug. Ein „Später“ lüde dazu ein,
+        # das zu überspringen und sich später über falsche Zahlen zu wundern.
         knoepfe = QDialogButtonBox()
-        self.knopf_spaeter = knoepfe.addButton(
-            "Später", QDialogButtonBox.ButtonRole.RejectRole
-        )
-        self.knopf_spaeter.setToolTip("Nichts einrichten — die Anwendung läuft trotzdem.")
         self.knopf_einrichten = knoepfe.addButton(
             "Einrichten", QDialogButtonBox.ButtonRole.AcceptRole
         )
         self.knopf_einrichten.setDefault(True)
 
-        knoepfe.rejected.connect(self.reject)
         knoepfe.accepted.connect(self._richte_ein)
         layout.addWidget(knoepfe)
 
@@ -350,6 +353,22 @@ class EinrichtungsDialog(QDialog):
         self._speichere_arbeitszeit()
         self._speichere_betrieb()
         self.accept()
+
+    def reject(self) -> None:
+        """Weist den Abbruch ab — die Einrichtung ist Pflicht.
+
+        Escape und der Fensterknopf laufen hier zusammen. Ohne diese Sperre ließe
+        sich der Dialog schließen, ohne dass etwas eingestellt wäre — und die
+        Anwendung zeigte danach Zahlen, die auf Vorgaben beruhen, von denen
+        niemand weiß, ob sie stimmen.
+
+        Wer die Anwendung trotzdem verlassen will: Das Fenster lässt sich schließen,
+        und über das Menü oder den Infobereich lässt sie sich beenden.
+        """
+
+    def closeEvent(self, ereignis) -> None:  # noqa: N802 — Qt-Vorgabe
+        """Auch der Fensterknopf schließt nicht."""
+        ereignis.ignore()
 
     def done(self, ergebnis: int) -> None:
         """Hält fest, dass die Einrichtung durchlaufen wurde — egal wie sie endet.

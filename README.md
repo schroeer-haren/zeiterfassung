@@ -82,8 +82,13 @@ Wer auch sie loswerden will, löscht diesen Ordner von Hand.
 
 Die Einrichtung fragt in einem Dialog, was die Anwendung für die Auswertungen wissen
 muss: Wochenarbeitszeit, Arbeitstage, Bundesland, der übliche Arbeitsrahmen sowie
-Autostart, Tastenkürzel und Datenordner. Wer den Dialog einfach durchklickt, hat
-danach eine stimmige Einrichtung.
+Autostart und Tastenkürzel. Wer den Dialog einfach durchklickt, hat danach eine
+stimmige Einrichtung — alle Vorgaben sind bereits richtig gewählt.
+
+**Der Dialog lässt sich nicht überspringen.** Er erscheint beim ersten Start und
+nach einem Zurücksetzen; in beiden Fällen ist nichts eingestellt, und die
+Auswertungen hätten ohne Angaben keinen Bezug. Alles lässt sich später in den
+Einstellungen ändern, aber einmal durch muss man.
 
 ## Automatischer Start
 
