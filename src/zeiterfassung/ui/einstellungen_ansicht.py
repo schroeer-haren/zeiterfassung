@@ -7,8 +7,8 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -29,7 +29,7 @@ from zeiterfassung.konstanten import (
     WOCHENTAGE_KURZ,
 )
 from zeiterfassung.services import einstellungen
-from zeiterfassung.services.backup import erstelle_sicherung, liste_sicherungen, stelle_wieder_her
+from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.styling import farbe_fuer_saldo, formatiere_saldo
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
@@ -55,6 +55,7 @@ class EinstellungenAnsicht(QWidget):
         layout.addWidget(self._gruppe_feiertage())
         layout.addWidget(self._gruppe_betrieb())
         layout.addWidget(self._gruppe_sicherung())
+        layout.addWidget(self._gruppe_zuruecksetzen())
         layout.addStretch()
 
         blatt = QScrollArea()
@@ -218,6 +219,7 @@ class EinstellungenAnsicht(QWidget):
         return gruppe
 
     def _gruppe_sicherung(self) -> QGroupBox:
+        """Die laufende Sicherung und der Weg in den Sicherungsdialog."""
         gruppe = QGroupBox("Datensicherung")
         layout = QVBoxLayout(gruppe)
 
@@ -234,24 +236,54 @@ class EinstellungenAnsicht(QWidget):
         layout.addLayout(formular)
 
         self.anzeige_sicherungen = QLabel()
+        self.anzeige_sicherungen.setWordWrap(True)
         self.anzeige_sicherungen.setEnabled(False)
         layout.addWidget(self.anzeige_sicherungen)
 
         knoepfe = QHBoxLayout()
-        knopf_jetzt = QPushButton("Jetzt sichern")
-        knopf_jetzt.clicked.connect(self._sichere_jetzt)
+        self.knopf_sicherungen = QPushButton("Sicherungen anzeigen …")
+        self.knopf_sicherungen.clicked.connect(self._oeffne_sicherungsdialog)
 
-        knopf_wiederherstellen = QPushButton("Sicherung einspielen …")
-        knopf_wiederherstellen.clicked.connect(self._stelle_wieder_her)
-
-        knopf_ordner = QPushButton("Sicherungsordner öffnen")
+        knopf_ordner = QPushButton("Ordner öffnen")
         knopf_ordner.clicked.connect(self._oeffne_sicherungsordner)
 
-        knoepfe.addWidget(knopf_jetzt)
-        knoepfe.addWidget(knopf_wiederherstellen)
+        knoepfe.addWidget(self.knopf_sicherungen)
+        knopf_ordner.setToolTip("Zeigt die Sicherungsdateien im Dateimanager.")
         knoepfe.addWidget(knopf_ordner)
         knoepfe.addStretch()
         layout.addLayout(knoepfe)
+
+        return gruppe
+
+    def _gruppe_zuruecksetzen(self) -> QGroupBox:
+        """Die gefährlichste Stelle der Anwendung.
+
+        Sie ist deutlich abgesetzt — eigener Rahmen, rote Schrift — damit sie nicht
+        beiläufig angeklickt wird. Die eigentliche Absicherung übernimmt dann der
+        Dialog: Er zeigt, was verloren geht, und verlangt ein Bestätigungswort.
+        """
+        gruppe = QGroupBox("Alle Daten zurücksetzen")
+        gruppe.setStyleSheet(
+            "QGroupBox { border: 1px solid #EF4444; border-radius: 6px; }"
+            "QGroupBox::title { color: #EF4444; }"
+        )
+        layout = QVBoxLayout(gruppe)
+
+        warnung = QLabel(
+            "Entfernt alle Projekte, Zeiteinträge und Einstellungen — die Anwendung "
+            "ist danach wie am ersten Tag.\n\n"
+            "Die Sicherungen bleiben dabei erhalten, sodass sich ein früherer Stand "
+            "jederzeit wieder einspielen lässt."
+        )
+        warnung.setWordWrap(True)
+        layout.addWidget(warnung)
+
+        zeile = QHBoxLayout()
+        self.knopf_zuruecksetzen = QPushButton("Alle Daten zurücksetzen …")
+        self.knopf_zuruecksetzen.clicked.connect(self._oeffne_zuruecksetzen)
+        zeile.addWidget(self.knopf_zuruecksetzen)
+        zeile.addStretch()
+        layout.addLayout(zeile)
 
         return gruppe
 
@@ -517,64 +549,20 @@ class EinstellungenAnsicht(QWidget):
 
     # -- Sicherung ------------------------------------------------------------
 
-    def _sichere_jetzt(self) -> None:
-        try:
-            ziel = erstelle_sicherung(conn=self.kontext.conn)
-        except Exception as fehler:  # noqa: BLE001 — jede Ursache soll sichtbar werden
-            QMessageBox.warning(self, "Sicherung", f"Die Sicherung ist fehlgeschlagen:\n\n{fehler}")
-            return
+    def _oeffne_sicherungsdialog(self) -> None:
+        """Öffnet den Sicherungsdialog: anlegen, einspielen, Ordner öffnen.
 
+        Anlegen und Einspielen liegen bewusst nicht mehr als Schaltflächen in der
+        Einstellungsseite: Beides braucht einen Blick auf die vorhandenen Stände —
+        welchen spiele ich ein, wann ist er entstanden —, und dafür ist ein Dialog
+        der richtige Ort.
+        """
+        from zeiterfassung.ui.dialog_sicherung import SicherungDialog
+
+        dialog = SicherungDialog(self.kontext, eltern=self)
+        dialog.exec()
+        # Auch ohne Einspielen kann sich etwas geändert haben (neue Sicherung).
         self._aktualisiere_sicherungsanzeige()
-        self.kontext.bus.status_meldung.emit(f"Sicherung angelegt: {ziel.name}", 6000)
-
-    def _stelle_wieder_her(self) -> None:
-        vorhandene = liste_sicherungen()
-        if not vorhandene:
-            QMessageBox.information(
-                self, "Wiederherstellen", "Es gibt noch keine Sicherung zum Einspielen."
-            )
-            return
-
-        from zeiterfassung.pfade import datenbank_pfad
-
-        startordner = str(vorhandene[0].parent)
-        ausgewaehlt, _ = QFileDialog.getOpenFileName(
-            self,
-            "Sicherung auswählen",
-            startordner,
-            "Sicherungen (*.db)",
-        )
-        if not ausgewaehlt:
-            return
-
-        from pathlib import Path
-
-        antwort = QMessageBox.question(
-            self,
-            "Wiederherstellen",
-            "Der aktuelle Datenbestand wird durch die Sicherung ersetzt.\n\n"
-            "Der jetzige Stand wird vorher automatisch beiseitegelegt, damit sich "
-            "das Einspielen rückgängig machen lässt.\n\nFortfahren?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        if antwort != QMessageBox.StandardButton.Yes:
-            return
-
-        try:
-            self.kontext.schliessen()
-            stelle_wieder_her(Path(ausgewaehlt), ziel=datenbank_pfad())
-        except Exception as fehler:  # noqa: BLE001
-            QMessageBox.critical(self, "Wiederherstellen", f"Fehlgeschlagen:\n\n{fehler}")
-            return
-
-        QMessageBox.information(
-            self,
-            "Wiederherstellen",
-            "Die Sicherung wurde eingespielt. Bitte die Anwendung neu starten.",
-        )
-        from PySide6.QtWidgets import QApplication
-
-        QApplication.instance().quit()
 
     def _oeffne_sicherungsordner(self) -> None:
         from PySide6.QtCore import QUrl
@@ -583,6 +571,28 @@ class EinstellungenAnsicht(QWidget):
         from zeiterfassung.pfade import backup_verzeichnis, stelle_sicher
 
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(stelle_sicher(backup_verzeichnis()))))
+
+    # -- Zurücksetzen ---------------------------------------------------------
+
+    def _oeffne_zuruecksetzen(self) -> None:
+        """Öffnet die Danger-Aktion: alle Daten löschen, Sicherungen behalten."""
+        from zeiterfassung.ui.dialog_zuruecksetzen import ZuruecksetzenDialog
+
+        dialog = ZuruecksetzenDialog(self.kontext, eltern=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        geloescht = dialog.geloescht
+        if geloescht is not None:
+            self.kontext.bus.status_meldung.emit(
+                f"Alle Daten zurückgesetzt — {geloescht.zeiteintraege} Zeiteinträge und "
+                f"{geloescht.projekte} Projekte entfernt.",
+                8000,
+            )
+
+        # Das Löschen hat die Einstellungen auf die Vorgaben zurückgesetzt; die
+        # Felder dieser Seite zeigen noch die alten Werte.
+        self.laden()
 
 
 def _als_stunden(minuten: int) -> str:
