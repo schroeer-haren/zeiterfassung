@@ -165,10 +165,14 @@ class TestSignieren:
 
     PyInstaller signiert von sich aus ad-hoc. Damit hängt die Anforderung von
     macOS am **Hash** des Bündels — und der ändert sich bei jedem Neubau. macOS
-    hält die Anwendung dann für eine andere und vergisst die Freigabe für die
-    Bedienungshilfen. Der globale Hotkey löst danach nicht mehr aus, und die
-    Systemeinstellungen zeigen die Anwendung trotzdem als freigegeben an: Eine
-    Freigabe, die auf eine ältere Fassung zeigt.
+    hält die Anwendung dann für eine andere, und jede Entscheidung, die es je für
+    sie getroffen hat, zeigt auf eine Fassung, die es nicht mehr gibt.
+
+    Der Anlaß war der globale Hotkey: Er verlangte die Freigabe für die
+    Bedienungshilfen, die Systemeinstellungen zeigten die Anwendung nach einem
+    Neubau weiterhin als freigegeben an, und ausgelöst hat er trotzdem nicht.
+    Seit ``system/hotkey_carbon.py`` braucht er die Freigabe nicht mehr; die
+    stabile Kennung bleibt trotzdem richtig.
     """
 
     @pytest.fixture

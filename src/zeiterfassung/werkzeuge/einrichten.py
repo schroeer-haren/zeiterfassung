@@ -142,17 +142,18 @@ def signiere(buendel: Path, *, plattform: str | None = None) -> bool:
 
     PyInstaller signiert von sich aus — ad-hoc. Damit hängt die Anforderung, die
     macOS an die Anwendung stellt, am **Hash** des Bündels. Der ändert sich bei
-    jedem Neubau, und macOS hält die Anwendung danach für eine andere: Die
-    Freigabe für die Bedienungshilfen ist vergessen, und der globale Hotkey löst
-    nicht mehr aus.
+    jedem Neubau, und macOS hält die Anwendung danach für eine andere. Jede
+    Entscheidung, die das System je für diese Anwendung getroffen hat, zeigt dann
+    auf eine Fassung, die es nicht mehr gibt.
 
-    Das Tückische daran: Die Systemeinstellungen zeigen die Anwendung weiterhin
-    als freigegeben an. Die Freigabe zeigt nur auf eine ältere Fassung, und es
-    kommt **keine neue Nachfrage**. Wer nicht weiß, dass ein Neubau die Ursache
-    ist, sucht den Fehler im Hotkey-Dienst.
+    Mit einer Anforderung, die an der **Kennung** statt am Hash hängt, bleibt die
+    Anwendung über Neubauten hinweg dieselbe.
 
-    Mit einer Anforderung, die an der **Kennung** hängt statt am Hash, bleibt die
-    Freigabe über Neubauten hinweg bestehen.
+    Anlaß war der globale Hotkey: Er verlangte früher die Freigabe für die
+    Bedienungshilfen, und die ging bei jedem Neubau verloren — ohne neue
+    Nachfrage, während die Systemeinstellungen die Anwendung weiterhin als
+    freigegeben anzeigten. Diese Freigabe braucht er inzwischen nicht mehr (siehe
+    ``system/hotkey_carbon.py``); die stabile Kennung bleibt trotzdem richtig.
 
     Signiert wird von innen nach außen: erst die Programme im Bündel, zuletzt die
     Hülle. Umgekehrt würde die äußere Signatur durch die innere ungültig.
@@ -279,7 +280,7 @@ def richte_ein(*, projekt: Path | None = None) -> int:
         # macOS hätte an einem unsignierten Bündel auf Apple Silicon ohnehin
         # etwas auszusetzen.
         if signiere(ziel):
-            print("Signiert — die Freigabe für die Bedienungshilfen bleibt erhalten.")
+            print("Signiert — das Bündel behält damit über Neubauten dieselbe Kennung.")
 
         programm = verknuepfung_inhalt.ausfuehrbar(ziel)
         print("Prüfe das Ergebnis …")
