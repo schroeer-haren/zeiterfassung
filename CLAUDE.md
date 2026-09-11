@@ -223,18 +223,28 @@ Carbon heißt die Befehlstaste `cmdKey`. Wörtlich übersetzt würde `Ctrl+Alt+T
 statt zu ⌘⌥T — und löste nicht aus, obwohl „eingerichtet" gemeldet wurde. Die
 Umrechnung folgt deshalb **Qt**, nicht dem Wörterbuch.
 
-**Das Kürzel lässt sich nicht automatisch prüfen.** Eingespiegelte Tastendrücke —
-`CGEventPost` ebenso wie `osascript` — durchlaufen die Hotkey-Erkennung des Systems
-**nicht**. Ein Ereignis-Beobachter sieht sie, ein angemeldetes Kürzel nicht. Wer
-damit prüft, misst nichts und hält ein funktionierendes Kürzel für kaputt. Nur ein
-echter Fingertipp zeigt, ob es wirkt; im Protokoll steht dann „Globales
-Tastenkürzel ausgelöst".
+**Die Ereignisart war der Fehler: `kEventHotKeyPressed` ist 5, nicht 1.**
+`ART_HOTKEY_GEDRUECKT` stand auf 1 — das ist `kEventRawKeyDown`, eine Ereignisart
+aus der Zeit vor Cocoa, die eine Qt-Anwendung nie erhält. Die Anmeldung des
+Kürzels gelang dabei trotzdem und meldete „eingerichtet", während der Rückruf nie
+kam. Die Aufzählung aus `CarbonEvents.h`:
 
-**Das Ziel der Anmeldung ist `GetEventDispatcherTarget()`, nicht
-`GetApplicationEventTarget()`.** Mit dem Anwendungsziel gelingt die Anmeldung
-(Status 0, gültiges Handle) und das Kürzel löst trotzdem nie aus. Die verbreitete
-Bibliothek für denselben Zweck benutzt den Ereignisverteiler. Windows und Linux
-behalten pynput.
+```
+kEventRawKeyDown = 1   kEventRawKeyRepeat = 2   kEventRawKeyUp = 3
+kEventRawKeyModifiersChanged = 4   kEventHotKeyPressed = 5   kEventHotKeyReleased = 6
+```
+
+**Eine selbst gebaute Prüfung findet diesen Fehler nicht.** Wer ein Ereignis der
+Art 1 in die Warteschlange legt, sieht den Rückruf für Art 1 feuern — und prüft
+damit sich selbst. Eingespiegelte Tastendrücke (`CGEventPost`, `osascript`)
+durchlaufen die Hotkey-Erkennung des Systems ohnehin nicht: Ein
+Ereignis-Beobachter sieht sie, ein angemeldetes Kürzel nicht. Der Weg lässt sich
+deshalb nur mit einem echten Fingertipp prüfen; im Protokoll steht dann
+„Globales Tastenkürzel ausgelöst".
+
+**Das Ziel ist `GetEventDispatcherTarget()`,** wie in der verbreiteten Bibliothek
+für denselben Zweck (sindresorhus/KeyboardShortcuts). Der Zielwechsel war **nicht**
+die Fehlerursache, auch wenn es lange so aussah. Windows und Linux behalten pynput.
 
 **`QApplication.setQuitOnLastWindowClosed(False)`** ist gesetzt: Das Schließen des
 Fensters legt es in den Tray. Beendet wird über `Hauptfenster.beenden()`.

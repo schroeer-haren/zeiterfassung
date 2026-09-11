@@ -216,10 +216,11 @@ class TestEreignisziel:
     trotzdem nie aus. Die verbreitete macOS-Bibliothek für denselben Zweck
     benutzt ``GetEventDispatcherTarget()``.
 
-    Nachweisen lässt sich der Unterschied hier nicht: Eingespiegelte
-    Tastendrücke — auch die von ``osascript`` — durchlaufen die
-    Hotkey-Erkennung des Systems nicht. Nur ein echter Fingertipp zeigt es.
-    Deshalb hält dieser Test die Entscheidung fest, statt sie zu belegen.
+    **Der Zielwechsel war nicht die Fehlerursache** — das war die Ereignisart
+    (siehe ``TestEreignisart``). Mit eingespiegelten Tastendrücken ist der
+    Unterschied zwischen den Zielen nachweislich belanglos. Dieser Test hält
+    deshalb nur fest, welches Ziel benutzt wird, und ist kein Beleg dafür, dass
+    das andere falsch wäre.
     """
 
     class _Funktion:
@@ -254,3 +255,68 @@ class TestEreignisziel:
             GetEventDispatcherTarget = self._Funktion(None)
 
         assert hotkey_carbon.ziel_ermitteln(ScheinBibliothek()) is None
+
+
+class TestEreignisart:
+    """Die Art des Ereignisses, auf das der Rückruf hört.
+
+    **Hier lag der Fehler.** Der Wert stand auf 1 — in der Annahme, das sei
+    ``kEventHotKeyPressed``. Die Aufzählung aus ``CarbonEvents.h`` lautet aber:
+
+    ==========================================  =====
+    ``kEventRawKeyDown``                            1
+    ``kEventRawKeyRepeat``                          2
+    ``kEventRawKeyUp``                              3
+    ``kEventRawKeyModifiersChanged``                4
+    ``kEventHotKeyPressed``                     **5**
+    ``kEventHotKeyReleased``                        6
+    ==========================================  =====
+
+    Mit der 1 horchte der Rückruf auf **rohe** Tastendrücke — eine Ereignisart
+    aus der Zeit vor Cocoa, die eine Qt-Anwendung nie erhält. Die Anmeldung des
+    Kürzels gelang dabei trotzdem und meldete „eingerichtet", während der
+    Rückruf nie kam. Das war der gemeldete Fehler.
+    """
+
+    def test_der_ruf_hoert_auf_hotkey_gedrueckt(self):
+        assert hotkey_carbon.ART_HOTKEY_GEDRUECKT == 5
+
+    def test_nicht_auf_rohe_tastendruecke(self):
+        assert hotkey_carbon.ART_HOTKEY_GEDRUECKT != 1, (
+            "das ist kEventRawKeyDown — eine Art, die hier nie ankommt"
+        )
+
+    def test_der_rueckruf_wird_fuer_diese_art_angemeldet(self, monkeypatch):
+        """Nicht nur die Konstante — auch ihre Verwendung.
+
+        Eine richtige Konstante an der falschen Stelle hülfe niemandem.
+        """
+        gesehen: list = []
+
+        class Schein:
+            def __init__(self, ergebnis=None):
+                self.ergebnis = ergebnis
+
+            def __call__(self, *args):
+                gesehen.append(args)
+                return self.ergebnis
+
+        class ScheinBibliothek:
+            GetEventDispatcherTarget = Schein(4711)
+            InstallEventHandler = Schein(0)
+            RegisterEventHotKey = Schein(0)
+            UnregisterEventHotKey = Schein(0)
+            RemoveEventHandler = Schein(0)
+
+        monkeypatch.setattr(
+            hotkey_carbon, "lade_bibliothek", lambda: ScheinBibliothek()
+        )
+        dienst = hotkey_carbon.CarbonHotkey()
+        assert dienst.starte("Ctrl+Alt+T", lambda: None) is None
+
+        anmeldung = next(
+            aufruf for aufruf in gesehen if len(aufruf) == 6 and aufruf[2] == 1
+        )
+        art = anmeldung[3]._obj
+        assert art.klasse == hotkey_carbon.KLASSE_TASTATUR
+        assert art.art == hotkey_carbon.ART_HOTKEY_GEDRUECKT

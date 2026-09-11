@@ -75,9 +75,21 @@ TASTE_STEUERUNG = 0x1000  # controlKey — in Qt heißt diese Taste „Meta"
 #: beliebig, aber er sollte nicht der einer anderen Anwendung sein.
 KENNUNG = 0x5A457266  # „ZErf"
 
-#: ``kEventClassKeyboard`` und ``kEventHotKeyPressed`` aus CarbonEvents.h.
+#: ``kEventClassKeyboard`` aus CarbonEvents.h.
 KLASSE_TASTATUR = 0x6B657962  # „keyb"
-ART_HOTKEY_GEDRUECKT = 1
+
+#: ``kEventHotKeyPressed`` — **nicht** 1. Die Werte des Aufzählungstyps lauten
+#: der Reihe nach: ``kEventRawKeyDown`` 1, ``kEventRawKeyRepeat`` 2,
+#: ``kEventRawKeyUp`` 3, ``kEventRawKeyModifiersChanged`` 4,
+#: ``kEventHotKeyPressed`` **5**, ``kEventHotKeyReleased`` 6.
+#:
+#: Mit der 1 wurde der Rückruf für **rohe** Tastendrücke angemeldet — eine
+#: Ereignisart aus der Zeit vor Cocoa, die eine Qt-Anwendung nie erhält. Die
+#: Anmeldung des Kürzels gelang dabei trotzdem und meldete „eingerichtet",
+#: während der Rückruf nie kam. Eine selbst gebaute Prüfung, die ein Ereignis
+#: der Art 1 in die Warteschlange legt, fand den Rückruf dann auch — sie prüfte
+#: damit sich selbst und nicht den Weg.
+ART_HOTKEY_GEDRUECKT = 5
 
 #: Tastencodes eines Macs. Die Belegung ist hardwarenah und damit vom
 #: Tastaturlayout unabhängig — hier stehen die Codes der US-Belegung, die auch
@@ -248,14 +260,17 @@ def lade_bibliothek() -> ctypes.CDLL | None:
 def ziel_ermitteln(bibliothek):
     """Das Ereignisziel, an dem das Kürzel angemeldet wird.
 
-    **Nicht** ``GetApplicationEventTarget()``: Damit ließ sich das Kürzel
-    anmelden (Status 0, gültiges Handle), und der Rückruf kam trotzdem nie —
-    auch dann nicht, wenn die Anwendung im Vordergrund stand. Gemessen mit einem
-    Ereignis-Beobachter als Zeugen: Der Tastendruck kam im Prozess an
-    (Code 17, Merkmale ``0x180028``), der Carbon-Rückruf blieb aus.
+    ``GetEventDispatcherTarget()`` — dasselbe Ziel, das die verbreitete
+    macOS-Bibliothek für denselben Zweck benutzt (sindresorhus/KeyboardShortcuts).
 
-    ``GetEventDispatcherTarget()`` ist das Ziel, das die verbreitete
-    macOS-Bibliothek für genau diesen Zweck benutzt; danach löst das Kürzel aus.
+    **Der Zielwechsel war nicht die Fehlerursache.** Ich hatte ihn eine Zeit lang
+    dafür gehalten, weil mit ``GetApplicationEventTarget()`` dieselben Symptome
+    auftraten — Anmeldung gelingt, Rückruf kommt nie. Die trat aber nur deshalb
+    auf, weil der Rückruf für die falsche **Ereignisart** angemeldet war (siehe
+    :data:`ART_HOTKEY_GEDRUECKT`). Mit eingespiegelten Tastendrücken ist der
+    Unterschied zwischen den beiden Zielen nachweislich belanglos; für einen
+    physischen Tastendruck ist er nicht geprüft. Es bleibt bei diesem Ziel, weil
+    es das der Referenz ist — nicht wegen einer belegten Überlegenheit.
     """
     bibliothek.GetEventDispatcherTarget.restype = ctypes.c_void_p
     bibliothek.GetEventDispatcherTarget.argtypes = []
