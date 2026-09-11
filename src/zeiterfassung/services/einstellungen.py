@@ -33,6 +33,10 @@ SCHLUESSEL_UEBERSTUNDEN_START = "arbeitszeit.ueberstunden_start_min"
 SCHLUESSEL_KRANKHEIT_NULL = "arbeitszeit.krankheit_setzt_soll_auf_null"
 SCHLUESSEL_BACKUP_INTERVALL = "backup.intervall_stunden"
 SCHLUESSEL_BACKUP_ALTER = "backup.max_alter_tage"
+
+#: Marke, dass die Einrichtung durchlaufen wurde. Sie fehlt beim allerersten Start
+#: und nach dem Zurücksetzen — in beiden Fällen läuft die Einrichtung erneut.
+SCHLUESSEL_EINRICHTUNG_FERTIG = "einrichtung.abgeschlossen"
 SCHLUESSEL_HOTKEY = "hotkey.fenster_oeffnen"
 SCHLUESSEL_AUTOSTART = "autostart.aktiv"
 SCHLUESSEL_DARSTELLUNG = "darstellung.modus"
@@ -204,6 +208,29 @@ def speichere_autostart_aktiv(conn: sqlite3.Connection, aktiv: bool) -> None:
 def lade_backup_intervall(conn: sqlite3.Connection) -> int:
     """Abstand zwischen zwei automatischen Sicherungen in Stunden."""
     return _als_zahl(conn, SCHLUESSEL_BACKUP_INTERVALL, STANDARD_BACKUP_INTERVALL_STUNDEN)
+
+
+def ist_einrichtung_fertig(conn: sqlite3.Connection) -> bool:
+    """Sagt, ob die Einrichtung schon einmal durchlaufen wurde.
+
+    Bewusst eine Einstellung und **nicht** „die Datenbankdatei war neu": Genau daran
+    scheiterte es vorher. Nach dem Zurücksetzen gibt es die Datei weiterhin, und der
+    erste Start wurde nicht mehr erkannt — die Einrichtung lief nicht erneut, obwohl
+    nichts mehr eingestellt war.
+
+    Als Einstellung verschwindet die Marke beim Zurücksetzen von selbst. Danach ist
+    es wieder wie beim allerersten Öffnen.
+    """
+    return bool(_als_zahl(conn, SCHLUESSEL_EINRICHTUNG_FERTIG, 0))
+
+
+def markiere_einrichtung_fertig(conn: sqlite3.Connection) -> None:
+    """Hält fest, dass die Einrichtung durchlaufen wurde.
+
+    Wird auch gesetzt, wenn der Dialog weggeklickt wurde — sonst käme er bei jedem
+    Start wieder, und das wäre aufdringlich.
+    """
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_EINRICHTUNG_FERTIG, 1)
 
 
 def lade_backup_alter(conn: sqlite3.Connection) -> int:

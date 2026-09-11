@@ -84,7 +84,11 @@ def installiere() -> str | None:
 
     try:
         ergebnis = subprocess.run(
-            ["uv", "tool", "install", "--force", str(quelle)],
+            # ``--reinstall`` ist nicht überflüssig neben ``--force``: Gemessen
+            # lieferte ``--force`` allein nach einer Änderung am Quelltext weiterhin
+            # die alte Fassung aus dem Cache. Die Anwendung lief dann mit Code von
+            # vor Stunden — und man sucht den Fehler in den falschen Dateien.
+            ["uv", "tool", "install", "--force", "--reinstall", str(quelle)],
             capture_output=True,
             text=True,
             timeout=300,

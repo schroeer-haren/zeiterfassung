@@ -454,6 +454,25 @@ class EinrichtungsDialog(QDialog):
         self._speichere_betrieb()
         self.accept()
 
+    def done(self, ergebnis: int) -> None:
+        """Hält fest, dass die Einrichtung durchlaufen wurde — egal wie sie endet.
+
+        Auch beim Wegklicken: Wer den Dialog gesehen und geschlossen hat, soll ihn
+        nicht bei jedem Start wiedersehen.
+
+        Die Marke ist zugleich die Antwort auf die Frage, ob die Einrichtung noch
+        aussteht. Beim allerersten Start fehlt sie — und nach dem Zurücksetzen
+        ebenfalls, weil dabei alle Einstellungen geleert werden. Danach ist es wieder
+        wie beim ersten Öffnen.
+        """
+        from zeiterfassung.services import einstellungen
+
+        try:
+            einstellungen.markiere_einrichtung_fertig(self.kontext.conn)
+        except Exception:  # noqa: BLE001 — das Schließen darf daran nicht scheitern
+            pass
+        super().done(ergebnis)
+
     def _speichere_arbeitszeit(self) -> None:
         from zeiterfassung.services import einstellungen
 

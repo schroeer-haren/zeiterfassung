@@ -37,6 +37,134 @@ def dialog(kontext):
     einrichtung.close()
 
 
+class TestAusloeser:
+    """Wann die Einrichtung von selbst erscheint.
+
+    Eine Regel an einer Stelle: **Die Marke fehlt.** Beim allerersten Start ist das
+    so — und nach dem Zurücksetzen ebenfalls, weil dabei alle Einstellungen geleert
+    werden. Danach ist es wieder wie beim ersten Öffnen.
+    """
+
+    @pytest.fixture
+    def fenster(self, kontext, monkeypatch):
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance() or QApplication([])
+
+        from zeiterfassung.ui.hauptfenster import Hauptfenster
+
+        haupt = Hauptfenster(kontext)
+        gesehen: list[bool] = []
+        monkeypatch.setattr(haupt, "zeige_einrichtung", lambda: gesehen.append(True))
+        yield haupt, kontext, gesehen
+        haupt.close()
+
+    @staticmethod
+    def _warte() -> None:
+        """Lässt die verzögerte Anzeige laufen.
+
+        Der Auslöser schiebt die Anzeige bewusst auf — sie käme sonst mitten in den
+        Vorgang hinein, der sie auslöst (etwa das Schließen eines Dialogs).
+        """
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.processEvents()
+
+    def test_ohne_marke_erscheint_sie(self, fenster, monkeypatch):
+        haupt, _, gesehen = fenster
+        from zeiterfassung.services import einstellungen
+
+        monkeypatch.setattr(einstellungen, "ist_einrichtung_fertig", lambda _c: False)
+        haupt.zeige_einrichtung_wenn_noetig()
+        self._warte()
+
+        assert gesehen == [True]
+
+    def test_mit_marke_erscheint_sie_nicht(self, fenster, monkeypatch):
+        haupt, _, gesehen = fenster
+        from zeiterfassung.services import einstellungen
+
+        monkeypatch.setattr(einstellungen, "ist_einrichtung_fertig", lambda _c: True)
+        haupt.zeige_einrichtung_wenn_noetig()
+        self._warte()
+
+        assert gesehen == []
+
+    def test_nach_dem_zuruecksetzen_erscheint_sie_wieder(self, fenster):
+        """Der eigentliche Wunsch: Danach ist es wie beim ersten Öffnen.
+
+        Das Zurücksetzen leert die Einstellungen, also verschwindet auch die Marke.
+        Die Ansichten melden das über den Signalbus, und hier wird nachgesehen.
+        """
+        haupt, kontext, gesehen = fenster
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.services.zuruecksetzen import loesche_alle_daten
+
+        einstellungen.markiere_einrichtung_fertig(kontext.conn)
+        haupt.zeige_einrichtung_wenn_noetig()
+        self._warte()
+        assert gesehen == [], "Vorbedingung: eingerichtet, also nichts zu tun"
+
+        loesche_alle_daten(kontext.conn)
+        haupt.bus.daten_neu_geladen.emit()
+        self._warte()
+
+        assert gesehen == [True], "nach dem Zurücksetzen kam keine Einrichtung"
+
+    def test_auf_geschlossener_datenbank_passiert_nichts(self, fenster):
+        """Beim Beenden können Ansichten noch auf Signale reagieren."""
+        haupt, kontext, gesehen = fenster
+        kontext.ist_offen = False
+
+        haupt.zeige_einrichtung_wenn_noetig()
+        self._warte()
+        assert gesehen == []
+
+    def test_der_ausloeser_haengt_am_signal(self, fenster, monkeypatch):
+        """Nicht nur auf Zuruf: Die Ansichten melden neue Daten über den Bus."""
+        haupt, _, gesehen = fenster
+        from zeiterfassung.services import einstellungen
+
+        monkeypatch.setattr(einstellungen, "ist_einrichtung_fertig", lambda _c: False)
+        haupt.bus.daten_neu_geladen.emit()
+        self._warte()
+
+        assert gesehen == [True], "das Signal ist nicht angeschlossen"
+
+    def test_der_ganze_weg_ueber_den_zuruecksetzen_dialog(self, fenster, monkeypatch):
+        """Von vorn bis hinten: Einstellungen → Dialog → Bestätigen → Einrichtung.
+
+        Der kürzeste Weg im Test wäre, den Dienst zu rufen und das Signal selbst zu
+        senden. Genau das verdeckt aber, ob der Dialog das Signal überhaupt noch
+        aussendet — und ob die Einrichtung danach wirklich ansteht.
+        """
+        from PySide6.QtWidgets import QDialog
+
+        from zeiterfassung.db import repo_projekte
+        from zeiterfassung.domain.modelle import Projekt
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.ui import dialog_zuruecksetzen as modul
+
+        haupt, kontext, gesehen = fenster
+        einstellungen.markiere_einrichtung_fertig(kontext.conn)
+        repo_projekte.anlegen(kontext.conn, Projekt(name="Webseite"))
+
+        # Der Dialog wird wie von Hand bedient: Häkchen setzen, löschen.
+        def statt_exec(dialog):
+            dialog.schalter_sicherung.setChecked(True)
+            dialog.knopf_loeschen.click()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(modul.ZuruecksetzenDialog, "exec", statt_exec)
+
+        haupt.einstellungen_ansicht.knopf_zuruecksetzen.click()
+        self._warte()
+
+        assert repo_projekte.alle(kontext.conn) == [], "es wurde nichts gelöscht"
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is False
+        assert gesehen == [True], "die Einrichtung erschien nach dem Zurücksetzen nicht"
+
+
 class TestInstallationsschritt:
     """Der erste Schritt der Einrichtung: das Kommando und der Sucheintrag.
 
@@ -118,6 +246,40 @@ class TestInstallationsschritt:
         einrichtung._installiere()
 
         assert "start" in gerufen, "die Einrichtung wurde wegen des Sucheintrags abgebrochen"
+
+
+class TestMarke:
+    """Der Dialog hält fest, dass er durchlaufen wurde.
+
+    Ohne diese Marke wüsste der nächste Start nicht, ob die Einrichtung noch aussteht
+    — und nach dem Zurücksetzen soll sie ja wieder anstehen.
+    """
+
+    def test_nach_dem_einrichten_ist_die_marke_gesetzt(self, dialog, kontext):
+        from zeiterfassung.services import einstellungen
+
+        dialog._richte_ein()
+
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
+
+    def test_auch_beim_wegklicken_wird_sie_gesetzt(self, dialog, kontext):
+        """Sonst käme der Dialog bei jedem Start wieder — das wäre aufdringlich.
+
+        Wer ihn wegklickt, hat ihn gesehen; noch einmal aufzudrängen hilft niemandem.
+        """
+        from zeiterfassung.services import einstellungen
+
+        dialog.reject()
+
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
+
+    def test_beim_oeffnen_ueber_das_menue_bleibt_sie_gesetzt(self, dialog, kontext):
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.markiere_einrichtung_fertig(kontext.conn)
+        dialog._richte_ein()
+
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is True
 
 
 class TestVorgaben:

@@ -135,6 +135,35 @@ class TestEinrichten:
         assert aufgerufen["befehl"][:3] == ["uv", "tool", "install"]
         assert str(tmp_path) in aufgerufen["befehl"]
 
+    def test_es_wird_wirklich_neu_gebaut(self, tmp_path, monkeypatch):
+        """``--force`` allein genügt nicht.
+
+        Gemessen: Nach einer Änderung am Quelltext lieferte
+        ``uv tool install --force .`` weiterhin die alte Fassung aus dem Cache —
+        das installierte Programm lief mit Code von vor Stunden. Erst ``--reinstall``
+        erzwingt einen neuen Bau.
+        """
+        aufgerufen = {}
+
+        class Ergebnis:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        def merke(befehl, **_kwargs):
+            aufgerufen["befehl"] = befehl
+            return Ergebnis()
+
+        monkeypatch.setattr(installation, "quellordner", lambda: tmp_path)
+        monkeypatch.setattr(subprocess, "run", merke)
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (tmp_path / "weg",))
+
+        installation.installiere()
+
+        assert "--reinstall" in aufgerufen["befehl"], (
+            "ohne --reinstall bleibt die installierte Fassung auf dem alten Stand"
+        )
+
 
 class TestEntfernen:
     """Das Entfernen der Installation.

@@ -32,6 +32,36 @@ def umgebung(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def keine_einzelinstanz(monkeypatch):
+    """Umgeht die Sperre für die Einzelinstanz.
+
+    **Ohne diese Zeile hängt die Testsuite.** ``main()`` prüft, ob die Anwendung
+    schon läuft, und zeigt sonst einen modalen Dialog. Während einer laufenden
+    Anwendung — und die läuft beim Entwickeln ja — wartet der Test dann für immer
+    auf eine Antwort, die niemand geben kann. Genau das ist passiert: Zwei
+    Testläufe standen über eine Stunde.
+
+    Die Sperre selbst wird in ``test_einzelinstanz`` geprüft; hier geht es nur um
+    den Ablauf des Starts.
+    """
+    from zeiterfassung import app as app_mod
+
+    # Ein Wahrheitswert, kein None: ``main()`` bricht ab, wenn die Sperre None ist —
+    # das bedeutet dort „es läuft schon eine Instanz".
+    monkeypatch.setattr(app_mod, "_sichere_einzelinstanz", lambda: object())
+
+
+@pytest.fixture(autouse=True)
+def protokoll_im_wegwerfordner(tmp_path, monkeypatch):
+    """Schreibt das Protokoll in den Tempordner statt in den echten Datenordner."""
+    from zeiterfassung import logging_setup
+
+    monkeypatch.setattr(
+        logging_setup, "richte_logging_ein", lambda **_k: tmp_path / "zeiterfassung.log"
+    )
+
+
 @pytest.fixture
 def ohne_ereignisschleife(monkeypatch):
     """Ersetzt ``exec`` durch einen Aufruf, der sofort zurückkehrt.

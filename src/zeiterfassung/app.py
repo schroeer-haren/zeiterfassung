@@ -251,10 +251,10 @@ def main() -> int:
     app.aboutToQuit.connect(tray.beenden)
     app.aboutToQuit.connect(kontext.schliessen)
 
-    # Beim allerersten Start einmalig durch die Einrichtung führen. Der Dialog
-    # kommt verzögert, damit das Fenster zuerst steht und er sich darauf bezieht.
-    if kontext.start.vorherige_version == 0:
-        QTimer.singleShot(400, fenster.zeige_einrichtung)
+    # Beim allerersten Start einmalig durch die Einrichtung führen — und ebenso nach
+    # einem Zurücksetzen, denn dann fehlt die Marke wieder. Der Dialog kommt
+    # verzögert, damit das Fenster zuerst steht und er sich darauf bezieht.
+    QTimer.singleShot(400, fenster.zeige_einrichtung_wenn_noetig)
 
     # Ohne diese Zeile läuft main() durch, startet die Ereignisschleife nie und
     # gibt None zurück — das Fenster blitzt kurz auf und verschwindet wieder.

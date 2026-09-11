@@ -106,12 +106,24 @@ class TraySymbol(QObject):
             self._bus.status_meldung.emit(meldung, MELDUNG_DAUER_MS)
             return
 
-        symbol = QSystemTrayIcon(self._lade_symbol(), self)
+        bild = self._lade_symbol()
+        symbol = QSystemTrayIcon(bild, self)
         symbol.setToolTip(APP_NAME)
         symbol.setContextMenu(self._menue)
         symbol.activated.connect(self._aktiviert)
         symbol.show()
         self._symbol = symbol
+
+        # Vermerkt, dass es geklappt hat. Ohne diese Zeile stünde im Protokoll nur
+        # dann etwas, wenn es schiefging — und bei „das Symbol ist nicht da" ließe
+        # sich nicht unterscheiden, ob es nicht angelegt wurde oder nur unsichtbar
+        # ist. Genau diese Frage kam auf.
+        _LOG.info(
+            "Menüleistensymbol angelegt: %d×%d, sichtbar=%s",
+            bild.actualSize(bild.availableSizes()[0]).width() if bild.availableSizes() else 0,
+            bild.availableSizes()[0].height() if bild.availableSizes() else 0,
+            symbol.isVisible(),
+        )
 
     def beenden(self) -> None:
         """Blendet das Symbol aus.

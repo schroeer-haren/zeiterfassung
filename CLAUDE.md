@@ -120,6 +120,16 @@ erneut gesichert.
 Ein destruktiver Knopf, der an `accepted` hängt, tut beim Drücken nichts — er muss an
 sein eigenes `clicked` angeschlossen werden.
 
+**„Erster Start" ist eine Marke in den Einstellungen**
+(`einrichtung.abgeschlossen`), **nicht „die Datenbankdatei war neu"**. Genau daran
+scheiterte es: Nach dem Zurücksetzen gibt es die Datei weiterhin, und die Einrichtung
+lief nicht erneut, obwohl nichts mehr eingestellt war. Die Marke wird in
+`EinrichtungsDialog.done()` gesetzt — auch beim Wegklicken, sonst käme der Dialog bei
+jedem Start wieder. Nach dem Zurücksetzen fehlt sie, weil dabei alle Einstellungen
+geleert werden. Der Auslöser steht an **einer** Stelle
+(`Hauptfenster.zeige_einrichtung_wenn_noetig`) und hängt sowohl am Start als auch am
+Signal `daten_neu_geladen`.
+
 **Zurücksetzen leert die Tabellen, nicht das Schema** (`services/zuruecksetzen.py`).
 Ein Neuanlegen würde die Migrationen erneut laufen lassen. Die **Sicherungen bleiben
 erhalten** — sie sind die einzige Rückversicherung, wenn jemand den Schritt bereut.

@@ -316,8 +316,14 @@ Satz über den Zahlen und der Hinweis auf die Sicherungen.
 **Die Sicherungen bleiben dabei erhalten.** Sie liegen als Dateien neben der Datenbank
 und werden nicht angefasst — falls der Schritt bereut wird, lässt sich der letzte
 Stand über *Datensicherung* wieder einspielen. Geleert werden die Tabellen, nicht das
-Schema: Ein Neuanlegen würde die Migrationen erneut laufen lassen. Der zurückgesetzte
-Bestand ist danach wie am ersten Tag.
+Schema: Ein Neuanlegen würde die Migrationen erneut laufen lassen.
+
+**Danach ist es wie beim allerersten Öffnen.** Die Einrichtung erscheint wieder und
+fragt Bundesland, Arbeitszeit und typische Stunden ab. Woran das hängt, ist eine
+Marke in den Einstellungen (`einrichtung.abgeschlossen`): Sie fehlt beim ersten Start
+und nach dem Zurücksetzen gleichermaßen, weil dabei alle Einstellungen geleert
+werden. Die Marke wird auch gesetzt, wenn die Einrichtung weggeklickt wird — sonst
+käme sie bei jedem Start wieder.
 
 ## Wenn die Oberfläche nicht startet
 

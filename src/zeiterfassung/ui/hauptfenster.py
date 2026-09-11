@@ -181,6 +181,9 @@ class Hauptfenster(QMainWindow):
         self.bus.heute_angefordert.connect(self.zeige_heute)
         self.bus.darstellung_geaendert.connect(self.wende_darstellung_an)
         self.bus.tastenkuerzel_geaendert.connect(self.wende_kuerzel_an)
+        # Nach einem Zurücksetzen fehlt die Marke — dann steht die Einrichtung wieder
+        # an, genau wie beim allerersten Start.
+        self.bus.daten_neu_geladen.connect(self.zeige_einrichtung_wenn_noetig)
 
     # -- Aktionen -------------------------------------------------------------
 
@@ -225,6 +228,32 @@ class Hauptfenster(QMainWindow):
         self.tag_ansicht.aktualisieren()
         self.woche_ansicht.aktualisieren()
         self.statistik_ansicht.aktualisieren()
+
+    def zeige_einrichtung_wenn_noetig(self) -> None:
+        """Zeigt die Einrichtung, wenn sie noch aussteht.
+
+        **Eine Regel an einer Stelle:** Die Marke in den Einstellungen fehlt. Beim
+        allerersten Start ist das so — und nach dem Zurücksetzen ebenfalls, weil
+        dabei alle Einstellungen geleert werden. Danach ist es wieder wie beim ersten
+        Öffnen: Bundesland, Arbeitszeit und typische Stunden werden erneut erfragt.
+
+        Gerufen wird das beim Start und immer dann, wenn die Ansichten neue Daten
+        melden. Deshalb wird auch geprüft, ob die Verbindung überhaupt noch offen
+        ist — beim Beenden reagieren Ansichten noch auf Signale.
+        """
+        from zeiterfassung.services import einstellungen
+
+        if not self.kontext.ist_offen:
+            return
+        if einstellungen.ist_einrichtung_fertig(self.kontext.conn):
+            return
+
+        # Verzögert: Wer hier ankommt, ist meist mitten in einem anderen Vorgang —
+        # etwa dem Schließen des Zurücksetzen-Dialogs. Ein Fenster darin wäre
+        # verschachtelt und ließe sich nicht sauber bedienen.
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(0, self.zeige_einrichtung)
 
     def zeige_und_aktiviere(self) -> None:
         """Macht das Fenster sichtbar und gibt ihm den Fokus."""

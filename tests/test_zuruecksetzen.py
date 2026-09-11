@@ -125,6 +125,49 @@ class TestZuruecksetzen:
         loesche_alle_daten(gefuellt)
         assert aktuelle_version(gefuellt) == vorher
 
+    def test_danach_gilt_wieder_der_erste_start(self, gefuellt):
+        """Nach dem Zurücksetzen soll es sein wie beim allerersten Öffnen.
+
+        Die Einrichtung läuft dann erneut — Bundesland, Arbeitszeit, typische
+        Stunden. Dafür gibt es eine Marke in den Einstellungen, und die ist nach
+        dem Leeren weg.
+        """
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.markiere_einrichtung_fertig(gefuellt)
+        assert einstellungen.ist_einrichtung_fertig(gefuellt) is True
+
+        loesche_alle_daten(gefuellt)
+
+        assert einstellungen.ist_einrichtung_fertig(gefuellt) is False
+
+
+class TestEinrichtungsmarke:
+    """Die Marke, an der der erste Start erkannt wird.
+
+    Bewusst eine Einstellung und nicht „die Datenbankdatei war neu": Genau daran
+    scheiterte es vorher. Nach dem Zurücksetzen gibt es die Datei weiterhin, und der
+    erste Start wurde nicht mehr erkannt.
+    """
+
+    def test_am_anfang_ist_sie_nicht_gesetzt(self, conn):
+        from zeiterfassung.services import einstellungen
+
+        assert einstellungen.ist_einrichtung_fertig(conn) is False
+
+    def test_setzen_und_wieder_lesen(self, conn):
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.markiere_einrichtung_fertig(conn)
+        assert einstellungen.ist_einrichtung_fertig(conn) is True
+
+    def test_mehrfaches_setzen_ist_unschaedlich(self, conn):
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.markiere_einrichtung_fertig(conn)
+        einstellungen.markiere_einrichtung_fertig(conn)
+        assert einstellungen.ist_einrichtung_fertig(conn) is True
+
 
 class TestSicherungenBleiben:
     def test_sicherungen_werden_nicht_geloescht(self, gefuellt, tmp_path):
