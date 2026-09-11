@@ -1,0 +1,36 @@
+[project]
+name = "zeiterfassung"
+version = "0.1.0"
+description = "Lokale Zeiterfassung mit Projekten, Sollzeit, Urlaub und Excel-Export"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6-Essentials>=6.11,<7",
+    "platformdirs>=4.11",
+    "openpyxl>=3.1.5",
+    "holidays>=0.104",
+    "pynput>=1.8.2",
+]
+
+# gui-scripts statt scripts: erzeugt unter Windows einen Launcher ohne
+# Konsolenfenster. Auf macOS/Linux identisch zu scripts.
+[project.gui-scripts]
+zeiterfassung = "zeiterfassung.app:main"
+
+# Konsole bleibt für Diagnose (db-info, backup-now, export).
+[project.scripts]
+zeiterfassung-cli = "zeiterfassung.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zeiterfassung"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

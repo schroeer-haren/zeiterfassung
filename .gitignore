@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Werkzeuge
+.ruff_cache/
+.mypy_cache/
+
+# Echte Zeiterfassungsdaten gehoeren niemals ins Repository
+*.db
+*.db-wal
+*.db-shm
+backups/
+*.xlsx
+
+# macOS
+.DS_Store
+._*
+
+# Editoren
+.idea/
+.vscode/

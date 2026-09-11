@@ -1,0 +1,82 @@
+"""Zentrale Konstanten der Anwendung."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+APP_NAME = "Zeiterfassung"
+APP_ID = "zeiterfassung"
+ORG_NAME = "Zeiterfassung"
+
+DB_DATEINAME = "zeiterfassung.db"
+BACKUP_ORDNER = "backups"
+CONFIG_DATEINAME = "config.json"
+LOG_DATEINAME = "zeiterfassung.log"
+
+MINUTEN_PRO_TAG = 1440
+MINUTEN_PRO_STUNDE = 60
+
+WOCHENTAGE = (
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "Samstag",
+    "Sonntag",
+)
+WOCHENTAGE_KURZ = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+#: ISO-Wochentag (1 = Montag) auf Index in WOCHENTAGE
+WOCHENTAG_INDEX = {nr: nr - 1 for nr in range(1, 8)}
+
+#: Alle Bundesländer für die Feiertagsberechnung (Kürzel nach ISO 3166-2:DE)
+BUNDESLAENDER = {
+    "BW": "Baden-Württemberg",
+    "BY": "Bayern",
+    "BE": "Berlin",
+    "BB": "Brandenburg",
+    "HB": "Bremen",
+    "HH": "Hamburg",
+    "HE": "Hessen",
+    "MV": "Mecklenburg-Vorpommern",
+    "NI": "Niedersachsen",
+    "NW": "Nordrhein-Westfalen",
+    "RP": "Rheinland-Pfalz",
+    "SL": "Saarland",
+    "SN": "Sachsen",
+    "ST": "Sachsen-Anhalt",
+    "SH": "Schleswig-Holstein",
+    "TH": "Thüringen",
+}
+
+STANDARD_BUNDESLAND = "NW"
+
+
+class AbwesenheitsArt(str, Enum):
+    """Art einer Abwesenheit."""
+
+    URLAUB = "urlaub"
+    KRANK = "krank"
+    FREIZEITAUSGLEICH = "freizeitausgleich"
+
+    @property
+    def bezeichnung(self) -> str:
+        return _ABWESENHEITS_BEZEICHNUNGEN[self]
+
+
+_ABWESENHEITS_BEZEICHNUNGEN = {
+    AbwesenheitsArt.URLAUB: "Urlaub",
+    AbwesenheitsArt.KRANK: "Krankheit",
+    AbwesenheitsArt.FREIZEITAUSGLEICH: "Freizeitausgleich",
+}
+
+#: Arten, die auf das Urlaubskonto einzahlen.
+URLAUBSARTEN = (AbwesenheitsArt.URLAUB,)
+
+#: Arten, die das Tagessoll auf null setzen.
+SOLL_NULL_ARTEN = (
+    AbwesenheitsArt.URLAUB,
+    AbwesenheitsArt.KRANK,
+    AbwesenheitsArt.FREIZEITAUSGLEICH,
+)
