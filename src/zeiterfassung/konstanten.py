@@ -53,6 +53,25 @@ BUNDESLAENDER = {
 STANDARD_BUNDESLAND = "NW"
 
 
+# -- Darstellung --------------------------------------------------------------
+
+MODUS_SYSTEM = "system"
+MODUS_HELL = "hell"
+MODUS_DUNKEL = "dunkel"
+
+#: Die wählbaren Darstellungsmodi in der Reihenfolge, in der sie erscheinen.
+DARSTELLUNGS_MODI = (MODUS_SYSTEM, MODUS_HELL, MODUS_DUNKEL)
+
+MODUS_BEZEICHNUNGEN = {
+    MODUS_SYSTEM: "Wie das System",
+    MODUS_HELL: "Immer hell",
+    MODUS_DUNKEL: "Immer dunkel",
+}
+
+#: Vorgabe: Die Anwendung folgt dem Betriebssystem.
+STANDARD_DARSTELLUNG = MODUS_SYSTEM
+
+
 class AbwesenheitsArt(str, Enum):
     """Art einer Abwesenheit."""
 

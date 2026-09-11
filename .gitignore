@@ -1,29 +1,53 @@
-# Python
+# -- Python -------------------------------------------------------------------
 __pycache__/
 *.py[cod]
+*$py.class
 .venv/
+venv/
 *.egg-info/
+.eggs/
 
-# Tests
+# -- Bauen und Paketieren -----------------------------------------------------
+build/
+dist/
+*.whl
+
+# uv.lock wird bewusst NICHT ignoriert: Die Datei gehört ins Repository, damit
+# alle dieselben Paketversionen bekommen.
+
+# -- Tests und Werkzeuge ------------------------------------------------------
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
-
-# Werkzeuge
 .ruff_cache/
 .mypy_cache/
+.tox/
+.nox/
 
-# Echte Zeiterfassungsdaten gehoeren niemals ins Repository
+# -- Echte Zeiterfassungsdaten ------------------------------------------------
+# Diese Dateien enthalten die tatsaechlich erfassten Arbeitszeiten und haben in
+# einem Repository nichts verloren.
 *.db
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
 backups/
 *.xlsx
+*.log
 
-# macOS
+# -- Betriebssystem -----------------------------------------------------------
 .DS_Store
 ._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+desktop.ini
 
-# Editoren
+# -- Editoren und Werkzeuge ---------------------------------------------------
 .idea/
 .vscode/
+*.swp
+*.swo
+.claude/settings.local.json

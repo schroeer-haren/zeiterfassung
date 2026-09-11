@@ -233,7 +233,7 @@ def _blatt_projekte(
     ]
 
     gesamt = sum(wert for _, _, wert in posten)
-    posten.sort(key=lambda posten: (-posten[2], posten[0].casefold()))
+    posten.sort(key=lambda eintrag: (-eintrag[2], eintrag[0].casefold()))
 
     zeilen: list[list] = [["Projekt", "Aktiv", "Stunden", "Anteil %"]]
     for name, aktiv, wert in posten:

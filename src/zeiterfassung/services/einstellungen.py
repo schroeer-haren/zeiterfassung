@@ -1,0 +1,148 @@
+"""Die Arbeitszeit-Einstellungen lesen und schreiben.
+
+Die Werte liegen als JSON in der ``einstellung``-Tabelle. Fehlt ein Wert oder ist er
+unlesbar, gilt die Voreinstellung — eine kaputte Zeile darf die Anwendung nicht
+lahmlegen.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any
+
+from zeiterfassung.db import repo_einstellungen
+from zeiterfassung.domain.modelle import (
+    Arbeitszeit,
+    HALBTAGE_PRO_TAG,
+    STANDARD_WOCHENARBEITSZEIT,
+)
+from zeiterfassung.konstanten import (
+    DARSTELLUNGS_MODI,
+    STANDARD_BUNDESLAND,
+    STANDARD_DARSTELLUNG,
+)
+
+#: Schluessel in der Einstellungstabelle.
+SCHLUESSEL_WOCHENARBEITSZEIT = "arbeitszeit.wochenarbeitszeit_min"
+SCHLUESSEL_WOCHENTAG_SOLL = "arbeitszeit.wochentag_soll"
+SCHLUESSEL_BUNDESLAND = "arbeitszeit.bundesland"
+SCHLUESSEL_URLAUBSANSPRUCH = "urlaub.anspruch_halbtage"
+SCHLUESSEL_UEBERTRAG = "urlaub.uebertrag_halbtage"
+SCHLUESSEL_UEBERSTUNDEN_START = "arbeitszeit.ueberstunden_start_min"
+SCHLUESSEL_KRANKHEIT_NULL = "arbeitszeit.krankheit_setzt_soll_auf_null"
+SCHLUESSEL_BACKUP_INTERVALL = "backup.intervall_stunden"
+SCHLUESSEL_BACKUP_ANZAHL = "backup.anzahl_behalten"
+SCHLUESSEL_HOTKEY = "hotkey.fenster_oeffnen"
+SCHLUESSEL_AUTOSTART = "autostart.aktiv"
+SCHLUESSEL_DARSTELLUNG = "darstellung.modus"
+
+#: Voreinstellungen für Werte, die nicht zur Arbeitszeit gehören.
+STANDARD_BACKUP_INTERVALL_STUNDEN = 24
+STANDARD_BACKUP_ANZAHL = 30
+STANDARD_HOTKEY = ""
+
+
+def _als_liste(wert: Any, laenge: int, vorgabe: tuple[int, ...]) -> tuple[int, ...]:
+    """Wandelt einen gespeicherten Wert in eine Liste fester Länge um."""
+    if not isinstance(wert, (list, tuple)) or len(wert) != laenge:
+        return vorgabe
+    try:
+        return tuple(int(eintrag) for eintrag in wert)
+    except (TypeError, ValueError):
+        return vorgabe
+
+
+def lade_arbeitszeit(conn: sqlite3.Connection) -> Arbeitszeit:
+    """Liest die Arbeitszeit-Einstellungen aus der Datenbank."""
+    vorgabe = Arbeitszeit()
+
+    wochenarbeitszeit = repo_einstellungen.lesen(
+        conn, SCHLUESSEL_WOCHENARBEITSZEIT, vorgabe.wochenarbeitszeit_min
+    )
+    wochentag_soll = _als_liste(
+        repo_einstellungen.lesen(conn, SCHLUESSEL_WOCHENTAG_SOLL, None),
+        7,
+        vorgabe.wochentag_soll,
+    )
+
+    try:
+        wochenarbeitszeit = int(wochenarbeitszeit)
+    except (TypeError, ValueError):
+        wochenarbeitszeit = STANDARD_WOCHENARBEITSZEIT
+
+    bundesland = repo_einstellungen.lesen(conn, SCHLUESSEL_BUNDESLAND, STANDARD_BUNDESLAND)
+    if not isinstance(bundesland, str):
+        bundesland = STANDARD_BUNDESLAND
+
+    return Arbeitszeit(
+        wochenarbeitszeit_min=wochenarbeitszeit,
+        wochentag_soll=wochentag_soll,
+        bundesland=bundesland,
+        urlaubsanspruch_halbtage=_als_zahl(
+            conn, SCHLUESSEL_URLAUBSANSPRUCH, 30 * HALBTAGE_PRO_TAG
+        ),
+        uebertrag_halbtage=_als_zahl(conn, SCHLUESSEL_UEBERTRAG, 0),
+        ueberstunden_start_min=_als_zahl(conn, SCHLUESSEL_UEBERSTUNDEN_START, 0),
+        krankheit_setzt_soll_auf_null=bool(
+            repo_einstellungen.lesen(conn, SCHLUESSEL_KRANKHEIT_NULL, True)
+        ),
+    )
+
+
+def _als_zahl(conn: sqlite3.Connection, schluessel: str, vorgabe: int) -> int:
+    """Liest eine Zahl und fällt bei unbrauchbaren Werten auf die Vorgabe zurück."""
+    wert = repo_einstellungen.lesen(conn, schluessel, vorgabe)
+    try:
+        return int(wert)
+    except (TypeError, ValueError):
+        return vorgabe
+
+
+def speichere_arbeitszeit(conn: sqlite3.Connection, arbeitszeit: Arbeitszeit) -> None:
+    """Schreibt die Arbeitszeit-Einstellungen in die Datenbank."""
+    repo_einstellungen.schreiben(
+        conn, SCHLUESSEL_WOCHENARBEITSZEIT, int(arbeitszeit.wochenarbeitszeit_min)
+    )
+    repo_einstellungen.schreiben(
+        conn, SCHLUESSEL_WOCHENTAG_SOLL, list(arbeitszeit.wochentag_soll)
+    )
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_BUNDESLAND, arbeitszeit.bundesland)
+    repo_einstellungen.schreiben(
+        conn, SCHLUESSEL_URLAUBSANSPRUCH, int(arbeitszeit.urlaubsanspruch_halbtage)
+    )
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_UEBERTRAG, int(arbeitszeit.uebertrag_halbtage))
+    repo_einstellungen.schreiben(
+        conn, SCHLUESSEL_UEBERSTUNDEN_START, int(arbeitszeit.ueberstunden_start_min)
+    )
+    repo_einstellungen.schreiben(
+        conn, SCHLUESSEL_KRANKHEIT_NULL, bool(arbeitszeit.krankheit_setzt_soll_auf_null)
+    )
+
+
+def lade_darstellung(conn: sqlite3.Connection) -> str:
+    """Der gewählte Darstellungsmodus — „system", „hell" oder „dunkel".
+
+    Ein unbekannter Wert fällt auf die Vorgabe zurück, statt die Oberfläche mit
+    einer unbrauchbaren Angabe zu starten.
+    """
+    wert = repo_einstellungen.lesen(conn, SCHLUESSEL_DARSTELLUNG, STANDARD_DARSTELLUNG)
+    if wert not in DARSTELLUNGS_MODI:
+        return STANDARD_DARSTELLUNG
+    return str(wert)
+
+
+def speichere_darstellung(conn: sqlite3.Connection, modus: str) -> None:
+    """Merkt sich den gewählten Darstellungsmodus."""
+    if modus not in DARSTELLUNGS_MODI:
+        modus = STANDARD_DARSTELLUNG
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_DARSTELLUNG, modus)
+
+
+def lade_backup_intervall(conn: sqlite3.Connection) -> int:
+    """Abstand zwischen zwei automatischen Sicherungen in Stunden."""
+    return _als_zahl(conn, SCHLUESSEL_BACKUP_INTERVALL, STANDARD_BACKUP_INTERVALL_STUNDEN)
+
+
+def lade_backup_anzahl(conn: sqlite3.Connection) -> int:
+    """Wie viele Sicherungen aufbewahrt werden."""
+    return _als_zahl(conn, SCHLUESSEL_BACKUP_ANZAHL, STANDARD_BACKUP_ANZAHL)

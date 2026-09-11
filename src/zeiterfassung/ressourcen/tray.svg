@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Symbol für die Menüleiste.
+
+  Bewusst ohne Farben und nur mit schwarzer Kontur auf transparentem Grund: macOS
+  behandelt ein solches Bild als Schablone und färbt es passend zum jeweiligen
+  Erscheinungsbild ein. Ein farbiges Symbol wirkt in der Menüleiste fehl am Platz
+  und ist im dunklen Modus schlecht zu erkennen.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44">
+  <circle cx="22" cy="22" r="12.5" fill="none" stroke="#000000" stroke-width="3"/>
+  <path d="M22 12.5 L22 22 L29 26.5" fill="none" stroke="#000000" stroke-width="3"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
