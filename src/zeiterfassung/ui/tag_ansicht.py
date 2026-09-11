@@ -28,6 +28,7 @@ from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.dialog_eintrag import EintragDialog
 from zeiterfassung.ui.lokalisierung import formatiere_datum
 from zeiterfassung.ui.styling import (
+    FARBE_FEIERTAG,
     als_rgba,
     farbe_fuer_abwesenheit,
     farbe_fuer_saldo,
@@ -42,10 +43,15 @@ EIN_TAG = timedelta(days=1)
 STAERKE_GRUND = 46
 
 
-def beschreibe_abwesenheiten(
-    abwesenheiten: list[Abwesenheit], soll_min: int
-) -> tuple[str, str] | None:
-    """Titel und Erklärung für den Streifen — oder ``None`` ohne Abwesenheit.
+def beschreibe_tag(
+    abwesenheiten: list[Abwesenheit], feiertag: str, soll_min: int
+) -> tuple[str, str, str] | None:
+    """Titel, Erklärung und Farbe für den Streifen — oder ``None``.
+
+    Ein **Feiertag** steht hier genauso wie eine Abwesenheit. Er setzt das
+    Tagessoll ebenso auf null, und wer nur die leere Tabelle sieht, sucht den
+    Fehler bei der Sollarbeitszeit. Vorher stand er als kleiner Zusatz am Ende
+    der Summenzeile — an einer Stelle, an der man ihn übersieht.
 
     Die Erklärung nennt die **Sollarbeitszeit des Tages**, nicht die Regel dahinter:
     An einem Urlaubstag ist sie null, an einem halben Urlaubstag halbiert — und an
@@ -55,10 +61,12 @@ def beschreibe_abwesenheiten(
     Die Rechnung ist rein: kein Qt, kein Dialog. Deshalb lässt sie sich ohne
     Fenster prüfen.
     """
-    if not abwesenheiten:
+    if not abwesenheiten and not feiertag:
         return None
 
     teile = []
+    if feiertag:
+        teile.append(f"Feiertag — {feiertag}")
     for eintrag in abwesenheiten:
         umfang = "ganzer Tag" if eintrag.ist_ganzer_tag else "halber Tag"
         teile.append(f"{eintrag.art.bezeichnung} — {umfang}")
@@ -79,7 +87,14 @@ def beschreibe_abwesenheiten(
     if notizen:
         erklaerung += f"   Notiz: {' · '.join(notizen)}"
 
-    return (titel, erklaerung)
+    # Der Feiertag wiegt schwerer: Er gilt für alle, unabhängig davon, wer sich
+    # welchen Tag freigenommen hat.
+    farbe = (
+        FARBE_FEIERTAG
+        if feiertag
+        else farbe_fuer_abwesenheit(abwesenheiten[0].art)
+    )
+    return (titel, erklaerung, farbe)
 
 
 class TagAnsicht(QWidget):
@@ -303,7 +318,7 @@ class TagAnsicht(QWidget):
 
         self._fuelle_tabelle(eintraege)
         self._aktualisiere_summen(eintraege, soll)
-        self._zeige_abwesenheit(abwesenheiten, soll)
+        self._zeige_tageshinweis(abwesenheiten, soll)
         self._aktualisiere_knoepfe()
 
     def _fuelle_tabelle(self, eintraege: list[Zeiteintrag]) -> None:
@@ -404,30 +419,32 @@ class TagAnsicht(QWidget):
         wert = TagesWert(datum=self._datum, ist_min=ist, soll_min=soll)
         saldo_farbe = farbe_fuer_saldo(wert.saldo_min)
 
-        feiertag = self.kontext.feiertage.name(self._datum)
-        zusatz = f"   ·   {feiertag}" if feiertag else ""
+        # Der Feiertag steht nicht mehr hier: Er hat seinen Platz im Streifen über
+        # der Tabelle, wo er zu sehen ist. Als Zusatz am Ende dieser Zeile war er
+        # zu übersehen — gemeldet.
         self.anzeige_summe.setText(
             f"Ist {formatiere_dauer(ist)} h   ·   Soll {formatiere_dauer(soll)} h   ·   "
             f"Saldo <span style='color:{saldo_farbe}'>{formatiere_saldo(wert.saldo_min)}</span>"
-            f"{zusatz}"
         )
         self.anzeige_summe.setTextFormat(Qt.TextFormat.RichText)
 
-    def _zeige_abwesenheit(self, abwesenheiten: list[Abwesenheit], soll: int) -> None:
+    def _zeige_tageshinweis(self, abwesenheiten: list[Abwesenheit], soll: int) -> None:
         """Füllt den Streifen und blendet ihn ein — oder aus."""
-        beschreibung = beschreibe_abwesenheiten(abwesenheiten, soll)
+        beschreibung = beschreibe_tag(
+            abwesenheiten, self.kontext.feiertage.name(self._datum) or "", soll
+        )
         if beschreibung is None:
             self.streifen_abwesenheit.setVisible(False)
             return
 
-        titel, erklaerung = beschreibung
+        titel, erklaerung, farbe = beschreibung
         self.streifen_titel.setText(titel)
         self.streifen_erklaerung.setText(erklaerung)
-        self.streifen_abwesenheit.setStyleSheet(self._streifen_stil(abwesenheiten[0]))
+        self.streifen_abwesenheit.setStyleSheet(self._streifen_stil(farbe))
         self.streifen_abwesenheit.setVisible(True)
 
-    def _streifen_stil(self, erste: Abwesenheit) -> str:
-        """Der Stil des Streifens, gefärbt nach der Abwesenheitsart.
+    def _streifen_stil(self, farbe: str) -> str:
+        """Der Stil des Streifens in der Farbe des Anlasses.
 
         Der Grund scheint durch, statt eine eigene Farbe zu setzen: Die
         Fensterfläche darunter ist im hellen Erscheinungsbild hell und im dunklen
@@ -435,7 +452,6 @@ class TagAnsicht(QWidget):
         Schrift bleibt in der Farbe der Palette — eine farbige Schrift auf
         farbigem Grund wäre im dunklen Modus schnell unlesbar.
         """
-        farbe = farbe_fuer_abwesenheit(erste.art)
         return (
             "QFrame#abwesenheitsstreifen {"
             f" background: {als_rgba(farbe, STAERKE_GRUND)};"

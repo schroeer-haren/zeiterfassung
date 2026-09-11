@@ -156,10 +156,10 @@ def dialoge(monkeypatch):
 class TestBeschreibung:
     """Die Texte des Streifens — reine Rechnung, ohne Fenster prüfbar."""
 
-    def _beschreibe(self, abwesenheiten, soll_min):
-        from zeiterfassung.ui.tag_ansicht import beschreibe_abwesenheiten
+    def _beschreibe(self, abwesenheiten, soll_min, feiertag=""):
+        from zeiterfassung.ui.tag_ansicht import beschreibe_tag
 
-        return beschreibe_abwesenheiten(abwesenheiten, soll_min)
+        return beschreibe_tag(abwesenheiten, feiertag, soll_min)
 
     def _urlaub(self, halbtage: int = 2, notiz: str = ""):
         from zeiterfassung.domain.modelle import Abwesenheit
@@ -176,28 +176,28 @@ class TestBeschreibung:
         assert self._beschreibe([], 480) is None
 
     def test_der_titel_nennt_die_art(self):
-        titel, _ = self._beschreibe([self._urlaub()], 0)
+        titel, _, _ = self._beschreibe([self._urlaub()], 0)
         assert "Urlaub" in titel
 
     def test_der_titel_nennt_den_umfang(self):
-        titel, _ = self._beschreibe([self._urlaub()], 0)
+        titel, _, _ = self._beschreibe([self._urlaub()], 0)
         assert "ganzer Tag" in titel
 
-        titel, _ = self._beschreibe([self._urlaub(halbtage=1)], 240)
+        titel, _, _ = self._beschreibe([self._urlaub(halbtage=1)], 240)
         assert "halber Tag" in titel
 
     def test_ohne_soll_wird_das_ausdruecklich_gesagt(self):
         """Das ist der Punkt: Der Tag zählt nicht als Arbeitszeit."""
-        _, erklaerung = self._beschreibe([self._urlaub()], 0)
+        _, erklaerung, _ = self._beschreibe([self._urlaub()], 0)
         assert "Soll" in erklaerung
         assert "keine" in erklaerung.lower()
 
     def test_mit_halbem_soll_steht_die_zahl_da(self):
-        _, erklaerung = self._beschreibe([self._urlaub(halbtage=1)], 240)
+        _, erklaerung, _ = self._beschreibe([self._urlaub(halbtage=1)], 240)
         assert "4:00" in erklaerung
 
     def test_eine_notiz_wird_mitgenommen(self):
-        _, erklaerung = self._beschreibe([self._urlaub(notiz="Sommerurlaub")], 0)
+        _, erklaerung, _ = self._beschreibe([self._urlaub(notiz="Sommerurlaub")], 0)
         assert "Sommerurlaub" in erklaerung
 
     def test_mehrere_abwesenheiten_stehen_nebeneinander(self):
@@ -210,7 +210,7 @@ class TestBeschreibung:
                 datum=date(2026, 9, 11), art=AbwesenheitsArt.KRANK, halbtage=1
             ),
         ]
-        titel, _ = self._beschreibe(beide, 0)
+        titel, _, _ = self._beschreibe(beide, 0)
 
         assert "Urlaub" in titel
         assert "Krankheit" in titel
@@ -380,3 +380,101 @@ class TestAuswahl:
         assert ansicht.tabelle.rowCount() == 0
         assert ansicht._gewaehlter_eintrag() is None
         assert not ansicht.knopf_bearbeiten.isEnabled()
+
+
+class TestFeiertag:
+    """Ein Feiertag gehört an dieselbe Stelle wie ein Urlaubstag.
+
+    Gemeldet war: Der Feiertag stand nur als kleiner Zusatz am Ende der
+    Summenzeile („· Tag der Deutschen Einheit") — leicht zu übersehen, obwohl er
+    das Tagessoll genauso auf null setzt wie ein Urlaubstag.
+    """
+
+    def _beschreibe(self, feiertag, abwesenheiten=(), soll_min=0):
+        from zeiterfassung.ui.tag_ansicht import beschreibe_tag
+
+        return beschreibe_tag(list(abwesenheiten), feiertag, soll_min)
+
+    def test_ohne_feiertag_und_ohne_abwesenheit_gibt_es_keinen_streifen(self):
+        assert self._beschreibe("") is None
+
+    def test_der_feiertag_steht_im_titel(self):
+        titel, _, _ = self._beschreibe("Tag der Deutschen Einheit")
+        assert "Feiertag" in titel
+        assert "Tag der Deutschen Einheit" in titel
+
+    def test_ein_feiertag_erklaert_das_soll(self):
+        _, erklaerung, _ = self._beschreibe("Tag der Deutschen Einheit")
+        assert "keine" in erklaerung.lower()
+
+    def test_ein_feiertag_hat_eine_eigene_farbe(self):
+        """Sonst sähe er aus wie Urlaub — und das ist etwas anderes."""
+        from zeiterfassung.ui.styling import FARBEN_ABWESENHEIT
+
+        _, _, farbe = self._beschreibe("Tag der Deutschen Einheit")
+        assert farbe not in set(FARBEN_ABWESENHEIT.values())
+
+    def test_feiertag_und_urlaub_stehen_beide_da(self):
+        """Ein Feiertag, an dem zusätzlich Urlaub steht, verschweigt keins von beidem."""
+        from zeiterfassung.domain.modelle import Abwesenheit
+        from zeiterfassung.konstanten import AbwesenheitsArt
+
+        urlaub = Abwesenheit(
+            datum=date(2026, 10, 3), art=AbwesenheitsArt.URLAUB, halbtage=2
+        )
+        titel, _, _ = self._beschreibe("Tag der Deutschen Einheit", [urlaub])
+
+        assert "Feiertag" in titel
+        assert "Urlaub" in titel
+
+    def test_der_feiertag_bestimmt_die_farbe(self):
+        """Steht beides an, wiegt der Feiertag schwerer — er gilt für alle."""
+        from zeiterfassung.domain.modelle import Abwesenheit
+        from zeiterfassung.konstanten import AbwesenheitsArt
+        from zeiterfassung.ui.styling import farbe_fuer_abwesenheit
+
+        urlaub = Abwesenheit(
+            datum=date(2026, 10, 3), art=AbwesenheitsArt.URLAUB, halbtage=2
+        )
+        _, _, farbe = self._beschreibe("Tag der Deutschen Einheit", [urlaub])
+
+        assert farbe != farbe_fuer_abwesenheit(AbwesenheitsArt.URLAUB)
+
+
+class TestFeiertagsstreifen:
+    """Der Feiertag steht im Streifen, nicht mehr in der Summenzeile."""
+
+    def _feiertag(self, kontext, tag: date) -> str:
+        """Ein Tag, der in Niedersachsen sicher ein Feiertag ist."""
+        return kontext.feiertage.name(tag) or ""
+
+    def test_an_einem_feiertag_ist_der_streifen_sichtbar(self, kontext, ansicht):
+        tag = date(2026, 10, 3)  # Tag der Deutschen Einheit
+        ansicht.zeige_datum(tag)
+        kontext.bus.einstellungen_geaendert.emit()
+
+        name = self._feiertag(kontext, tag)
+        assert name, "der 3. Oktober gilt hier nicht als Feiertag — Test prüft nichts"
+        assert ansicht.streifen_abwesenheit.isVisible()
+        assert "Feiertag" in ansicht.streifen_titel.text()
+        assert name in ansicht.streifen_titel.text()
+
+    def test_er_verschwindet_am_naechsten_tag(self, kontext, ansicht):
+        ansicht.zeige_datum(date(2026, 10, 3))
+        kontext.bus.einstellungen_geaendert.emit()
+        assert ansicht.streifen_abwesenheit.isVisible()
+
+        ansicht.zeige_datum(date(2026, 10, 5))
+        kontext.bus.einstellungen_geaendert.emit()
+
+        assert not ansicht.streifen_abwesenheit.isVisible()
+
+    def test_der_feiertag_steht_nicht_mehr_in_der_summenzeile(self, kontext, ansicht):
+        """Doppelt muss er nicht stehen — der Streifen ist die klare Stelle."""
+        tag = date(2026, 10, 3)
+        ansicht.zeige_datum(tag)
+        kontext.bus.einstellungen_geaendert.emit()
+
+        name = self._feiertag(kontext, tag)
+        assert name
+        assert name not in ansicht.anzeige_summe.text()

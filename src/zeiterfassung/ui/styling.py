@@ -66,6 +66,11 @@ FARBEN_ABWESENHEIT = {
 }
 
 
+#: Ein Feiertag ist keine Abwesenheit, die jemand beantragt hat — er gilt für
+#: alle. Deshalb eine eigene Farbe und nicht eine aus der Reihe darüber.
+FARBE_FEIERTAG = "#14B8A6"  # Türkis
+
+
 def farbe_fuer_abwesenheit(art: AbwesenheitsArt) -> str:
     """Die Farbe einer Abwesenheitsart."""
     return FARBEN_ABWESENHEIT.get(art, "#6B7280")
