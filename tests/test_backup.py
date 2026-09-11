@@ -393,3 +393,34 @@ class TestEinspielenUndAktualisieren:
             stelle_wieder_her_und_aktualisiere(
                 tmp_path / "gibtsnicht.db", ziel=tmp_path / "ziel.db"
             )
+
+    def test_scheitert_das_oeffnen_kommt_eine_brauchbare_meldung(self, tmp_path):
+        """Der Fall, in dem es schiefgeht: Die Zieldatei ist noch anderweitig offen.
+
+        In der Anwendung schließt der Dialog die Verbindung vorher, deshalb tritt das
+        dort nicht auf. Passiert es doch — etwa weil künftig eine zweite Stelle die
+        Datei hält —, endete der Versuch früher in einem ``disk I/O error`` aus den
+        Tiefen von SQLite. Daraus schließt niemand, dass noch eine Verbindung offen
+        ist, geschweige denn, wo der alte Stand geblieben ist.
+
+        Die Meldung muss beides sagen: was los ist und wo der vorherige Stand liegt.
+        """
+        from zeiterfassung.domain.fehler import DomaenenFehler
+        from zeiterfassung.services.backup import erstelle_sicherung
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        pfad = tmp_path / "zeiterfassung.db"
+        conn = verbindung.oeffne(pfad)
+        migriere(conn)
+        repo_projekte.anlegen(conn, Projekt(name="Webseite"))
+        sicherung = erstelle_sicherung(conn=conn, ziel_ordner=tmp_path / "backups")
+
+        # ``conn`` bleibt absichtlich offen — genau darum geht es.
+        try:
+            with pytest.raises(DomaenenFehler) as fehler:
+                stelle_wieder_her_und_aktualisiere(sicherung, ziel=pfad)
+            text = str(fehler.value)
+            assert "öffnen" in text.lower()
+            assert "vor-wiederherstellung" in text, "der alte Stand wird nicht genannt"
+        finally:
+            conn.close()

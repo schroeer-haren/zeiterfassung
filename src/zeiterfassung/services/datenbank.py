@@ -126,15 +126,30 @@ def stelle_wieder_her_und_aktualisiere(
     Zieldatei zeigt. Die zurückgegebene Verbindung ist bereits geschlossen; das
     Ergebnis beschreibt, was mit dem eingespielten Stand geschehen ist.
     """
+    from zeiterfassung.domain.fehler import DomaenenFehler
     from zeiterfassung.pfade import datenbank_pfad
     from zeiterfassung.services.backup import stelle_wieder_her
 
     ziel = ziel or datenbank_pfad()
-    stelle_wieder_her(sicherung, ziel=ziel)
+    vorheriger_stand = stelle_wieder_her(sicherung, ziel=ziel)
 
     # Über den regulären Weg öffnen: Er sichert vor der Migration und wendet die
     # ausstehenden Schritte an. Scheitert die Migration, liegt der eingespielte
     # Stand als „vor-migration"-Sicherung daneben und ist nicht verloren.
-    conn, ergebnis = oeffne_datenbank(ziel, sicherungsordner=sicherungsordner)
+    try:
+        conn, ergebnis = oeffne_datenbank(ziel, sicherungsordner=sicherungsordner)
+    except sqlite3.Error as fehler:
+        # Die Datei ist an dieser Stelle bereits ersetzt. Ohne diesen Hinweis bliebe
+        # vom Fehlschlag nur ein „disk I/O error" übrig — samt der Frage, wo der
+        # vorherige Stand abgeblieben ist.
+        hinweis = (
+            f"Die eingespielte Sicherung ließ sich nicht öffnen: {fehler}\n\n"
+            "Häufigste Ursache: Die Datenbank ist noch geöffnet. Bitte die Anwendung "
+            "beenden und erneut versuchen."
+        )
+        if vorheriger_stand is not None:
+            hinweis += f"\n\nDer Stand vor dem Einspielen liegt in:\n{vorheriger_stand}"
+        raise DomaenenFehler(hinweis) from fehler
+
     conn.close()
     return ergebnis
