@@ -442,17 +442,22 @@ def erzeuge_silhouette(bild, ziel: Path) -> Path:
     from PySide6.QtCore import Qt
 
     for kante in (18, 22, 36, 44, 66):
-        # Auf die Höhe skalieren und das Seitenverhältnis wahren: Die Form füllt
-        # dann die Höhe der Leiste aus, statt in einem quadratischen Bild zu
-        # schweben.
+        # Auf ein Quadrat skalieren, auch wenn die Form dafür etwas breiter wird.
+        # Eine Stoppuhr ist schmaler als hoch; bliebe das Seitenverhältnis erhalten,
+        # stünde zwischen ihr und den Nachbarn sichtbar mehr Luft als zwischen den
+        # übrigen Symbolen.
         gerastert = _binaer(
-            ergebnis.scaledToHeight(kante, Qt.TransformationMode.SmoothTransformation)
+            ergebnis.scaled(
+                kante,
+                kante,
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
         )
-        # Nach dem Verkleinern bleiben am Rand nur halbdurchsichtige Bildpunkte
-        # übrig, die das harte Rastern verwirft. Ohne einen zweiten Zuschnitt
-        # schrumpft die Form dadurch sichtbar — und das Symbol rückt in der Leiste
-        # von seinen Nachbarn ab.
-        gerastert = _schneide_zu(gerastert)
+        # Bewusst **kein** zweiter Zuschnitt: Er würde die Form wieder auf ihr
+        # Seitenverhältnis zurückstutzen, und genau das erzeugt den Abstand zu den
+        # Nachbarn. Der schmale durchsichtige Saum, der beim Verkleinern entsteht,
+        # entspricht dem Rand, den die übrigen Symbole der Leiste ebenfalls haben.
         # Zwei Fassungen derselben Form: schwarz für helle Menüleisten, weiß für
         # dunkle. Die Form nutzt die volle Höhe — eine Kontur gibt es nicht, also
         # braucht sie auch keinen Rand.
