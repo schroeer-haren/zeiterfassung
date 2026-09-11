@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from zeiterfassung.konstanten import APP_NAME as APP_NAME_TEST
 from zeiterfassung.werkzeuge import einrichten
 
 
@@ -352,3 +353,61 @@ class TestEntfernen:
         einrichten.entferne()
         ausgabe = capsys.readouterr().out
         assert str(daten) in ausgabe
+
+
+class TestLaufendeAnwendung:
+    """Bauen, während die Anwendung läuft, macht sie kaputt.
+
+    **Der Fall ist eingetreten.** Ein Neubau um 01:29 bei laufender Anwendung:
+    Danach scheiterten in der laufenden Instanz die nachgeladenen Importe mit
+    ``zlib.error: incorrect error while decompressing data`` — PyInstaller liest
+    seine Module bei Bedarf aus der Datei nach, und die war plötzlich eine
+    andere. Die Meldung läßt niemanden auf die Ursache schließen, und der Fehler
+    trifft die laufende Anwendung, nicht die neue.
+
+    Deshalb weigert sich der Befehl, solange die Anwendung läuft. Erkannt wird
+    sie an ihrer eigenen Sperrdatei: Sie legt beim Start eine an und entfernt sie
+    beim Beenden.
+    """
+
+    @pytest.fixture
+    def sperrdatei(self, tmp_path, monkeypatch):
+        import tempfile
+        from pathlib import Path
+
+        monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+        return Path(tmp_path) / f"{einrichten.APP_NAME}.lock"
+
+    def test_ohne_sperrdatei_laeuft_nichts(self, sperrdatei):
+        assert einrichten.laufende_anwendung() is None
+
+    def test_ein_lebender_prozess_wird_erkannt(self, sperrdatei):
+        import os
+
+        # Der eigene Prozess läuft gewiß — und die Sperrdatei nennt ihn.
+        sperrdatei.write_text(f"{os.getpid()}\n{APP_NAME_TEST}\nrechner\n", encoding="utf-8")
+
+        assert einrichten.laufende_anwendung() == os.getpid()
+
+    def test_ein_toter_prozess_zaehlt_nicht(self, sperrdatei):
+        """Eine liegengebliebene Sperrdatei darf das Bauen nicht blockieren."""
+        sperrdatei.write_text("999999999\nZeiterfassung\nrechner\n", encoding="utf-8")
+
+        assert einrichten.laufende_anwendung() is None
+
+    def test_eine_unlesbare_datei_stoert_nicht(self, sperrdatei):
+        sperrdatei.write_text("keine Zahl weit und breit", encoding="utf-8")
+
+        assert einrichten.laufende_anwendung() is None
+
+    def test_der_befehl_weigert_sich_bei_laufender_anwendung(self, monkeypatch, capsys):
+        monkeypatch.setattr(einrichten, "laufende_anwendung", lambda: 4711)
+        monkeypatch.setattr(
+            einrichten, "finde_projektordner", lambda *a, **k: Path("/gibt/es/nicht")
+        )
+
+        assert einrichten.richte_ein() == 1
+
+        ausgabe = capsys.readouterr().err
+        assert "4711" in ausgabe
+        assert "beenden" in ausgabe.lower()

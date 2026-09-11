@@ -28,9 +28,11 @@ sich damit nachsehen, und die paar hundert Megabyte sind es wert.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from zeiterfassung.konstanten import APP_NAME, BUNDLE_ID
@@ -57,6 +59,55 @@ BAU_ZEITGRENZE_S = 900
 
 #: Wie lange das gebaute Programm für den Selbsttest brauchen darf.
 PRUEF_ZEITGRENZE_S = 120
+
+
+def laufende_anwendung() -> int | None:
+    """Die Nummer des Prozesses, der die Anwendung gerade ausführt — sonst ``None``.
+
+    Erkannt wird sie an ihrer eigenen Sperrdatei: Sie legt beim Start eine an und
+    entfernt sie beim Beenden. Ein Blick hinein verrät die Prozessnummer.
+
+    **Warum das geprüft wird.** Ein Neubau bei laufender Anwendung macht die
+    *laufende* kaputt, nicht die neue: PyInstaller liest seine Module bei Bedarf
+    aus der Programmdatei nach, und die ist nach dem Ablegen eine andere. Danach
+    scheitern nachgeladene Importe mit ``zlib.error`` — einer Meldung, die
+    niemanden auf die Ursache schließen lässt. Genau das ist eingetreten.
+    """
+    sperre = Path(tempfile.gettempdir()) / f"{APP_NAME}.lock"
+    try:
+        inhalt = sperre.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+    for zeile in inhalt.splitlines():
+        zeile = zeile.strip()
+        if not zeile.isdigit():
+            continue
+        nummer = int(zeile)
+        if _prozess_laeuft(nummer):
+            return nummer
+    return None
+
+
+def _prozess_laeuft(nummer: int) -> bool:
+    """Sagt, ob es diesen Prozess noch gibt.
+
+    Unter Windows gibt es kein Signal 0; dort bleibt die Frage unbeantwortet und
+    die Antwort lautet „nein". Ein liegengebliebener Eintrag darf den Bau nicht
+    blockieren — im schlimmsten Fall baut jemand bei laufender Anwendung, und das
+    war auch vorher schon so.
+    """
+    if sys.platform == "win32":
+        return False
+    try:
+        os.kill(nummer, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # läuft, gehört aber einem anderen Benutzer
+    except OSError:
+        return False
+    return True
 
 
 def finde_projektordner(start: Path | None = None) -> Path | None:
@@ -266,6 +317,18 @@ def richte_ein(*, projekt: Path | None = None) -> int:
         print(
             "Der Projektordner ließ sich nicht finden. Der Befehl gehört in den "
             "Ordner mit der pyproject.toml.",
+            file=sys.stderr,
+        )
+        return 1
+
+    laufend = laufende_anwendung()
+    if laufend is not None:
+        print(
+            f"Die Anwendung läuft gerade (Prozess {laufend}). Bitte zuerst beenden —\n"
+            "ein Neubau bei laufender Anwendung macht sie kaputt: Sie liest ihre\n"
+            "Module aus der Programmdatei nach, und die wird dabei ausgetauscht.\n"
+            "Danach scheitern nachgeladene Importe mit einer unverständlichen\n"
+            "Meldung. Die neue Fassung ist davon nicht betroffen, die laufende schon.",
             file=sys.stderr,
         )
         return 1
