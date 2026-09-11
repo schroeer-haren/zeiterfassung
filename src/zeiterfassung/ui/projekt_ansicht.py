@@ -32,6 +32,15 @@ class ProjektAnsicht(QWidget):
     def __init__(self, kontext: Kontext, parent: QWidget | None = None):
         super().__init__(parent)
         self.kontext = kontext
+        #: Das markierte Projekt, gemerkt über seinen Schlüssel statt über seine
+        #: Zeilennummer. Die Liste ist alphabetisch sortiert; ein umbenanntes
+        #: Projekt steht danach woanders, und die Zeilennummer zeigte auf ein
+        #: fremdes — „Löschen" träfe das falsche.
+        self._gewaehlt_id: int | None = None
+        #: Wohin die Auswahl fällt, wenn es das gemerkte Projekt nicht mehr gibt.
+        self._gewaehlt_zeile = 0
+        #: Beim Neuaufbau meldet Qt Auswahländerungen, die niemand ausgelöst hat.
+        self._im_aufbau = False
 
         layout = QVBoxLayout(self)
 
@@ -63,6 +72,7 @@ class ProjektAnsicht(QWidget):
         # der zweite öffnete danach einen zweiten. Unter Windows und Linux deckt
         # ``activated`` zusätzlich die Eingabetaste mit ab.
         self.tabelle.itemActivated.connect(self.bearbeite_projekt)
+        self.tabelle.itemSelectionChanged.connect(self._merke_auswahl)
         self.tabelle.itemSelectionChanged.connect(self._aktualisiere_knoepfe)
         self.tabelle.setAccessibleName("Projektliste")
 
@@ -112,6 +122,34 @@ class ProjektAnsicht(QWidget):
         nur_aktive = not self.schalter_inaktive.isChecked()
         projekte = repo_projekte.alle(self.kontext.conn, nur_aktive=nur_aktive)
 
+        gemerkt = self._gewaehlt_id
+        vorherige_zeile = self._gewaehlt_zeile
+
+        # Während die Zeilen entstehen, meldet Qt Auswahländerungen, die aus dem
+        # Neuaufbau stammen. Sie dürfen den Merker nicht überschreiben.
+        self._im_aufbau = True
+        try:
+            self._fuelle_zeilen(projekte)
+        finally:
+            self._im_aufbau = False
+
+        if projekte:
+            # Über den Schlüssel, nicht über die Zeile: Ein umbenanntes Projekt
+            # steht an einer anderen Stelle, und die Zeilennummer zeigte danach
+            # auf ein fremdes — „Löschen" träfe das falsche.
+            zeile = self._zeile_von(projekte, gemerkt)
+            if zeile < 0:
+                zeile = min(vorherige_zeile, len(projekte) - 1)
+            self.tabelle.setCurrentCell(zeile, max(0, self.tabelle.currentColumn()))
+            self._merke_auswahl()
+        else:
+            self._gewaehlt_id = None
+            self._gewaehlt_zeile = 0
+
+        self._aktualisiere_knoepfe()
+
+    def _fuelle_zeilen(self, projekte) -> None:
+        """Schreibt die Zeilen der Liste."""
         self.tabelle.setRowCount(len(projekte))
         for zeile, projekt in enumerate(projekte):
             farbpunkt = QTableWidgetItem()
@@ -156,6 +194,28 @@ class ProjektAnsicht(QWidget):
         if element is None:
             return None
         return repo_projekte.nach_id(self.kontext.conn, element.data(Qt.ItemDataRole.UserRole))
+
+    def _merke_auswahl(self) -> None:
+        """Hält fest, was markiert ist — das Projekt, nicht die Zeile."""
+        if self._im_aufbau:
+            return
+        zeile = self.tabelle.currentRow()
+        if zeile < 0:
+            return
+        element = self.tabelle.item(zeile, 1)
+        if element is None:
+            return
+        self._gewaehlt_id = element.data(Qt.ItemDataRole.UserRole)
+        self._gewaehlt_zeile = zeile
+
+    def _zeile_von(self, projekte, projekt_id: int | None) -> int:
+        """Die Zeile, in der dieses Projekt steht — ``-1``, wenn es fehlt."""
+        if projekt_id is None:
+            return -1
+        for zeile, projekt in enumerate(projekte):
+            if projekt.id == projekt_id:
+                return zeile
+        return -1
 
     def _aktualisiere_knoepfe(self) -> None:
         projekt = self._gewaehltes_projekt()

@@ -148,3 +148,86 @@ class TestDoppelklick:
         ansicht.tabelle.setCurrentCell(1, 1)
 
         assert dialoge == []
+
+
+class TestAuswahl:
+    """Die Auswahl gehört dem Projekt, nicht der Zeilennummer.
+
+    Die Liste ist alphabetisch sortiert und wird bei jeder Änderung neu
+    aufgebaut. Wer ein Projekt umbenennt, verschiebt es damit an eine andere
+    Stelle. Bliebe die Zeilennummer stehen, zeigte die Auswahl danach auf ein
+    **anderes** Projekt — und „Löschen" träfe das falsche.
+
+    Gemessen vor der Korrektur: „Webseite" in Zeile 2 markiert, umbenannt zu
+    „Aaa" (wandert nach Zeile 0) — markiert war danach „Wartung".
+    """
+
+    def _markiert(self, ansicht) -> int | None:
+        from PySide6.QtCore import Qt
+
+        zeile = ansicht.tabelle.currentRow()
+        if zeile < 0:
+            return None
+        return ansicht.tabelle.item(zeile, 1).data(Qt.ItemDataRole.UserRole)
+
+    def _benenne_um(self, kontext, ansicht, neuer_name: str) -> int:
+        from zeiterfassung.db import repo_projekte
+        from zeiterfassung.domain.modelle import Projekt
+
+        projekt = ansicht._gewaehltes_projekt()
+        repo_projekte.aktualisieren(
+            kontext.conn,
+            Projekt(
+                id=projekt.id,
+                name=neuer_name,
+                farbe=projekt.farbe,
+                aktiv=projekt.aktiv,
+                sortierung=projekt.sortierung,
+                beschreibung=projekt.beschreibung,
+            ),
+        )
+        return projekt.id
+
+    def test_die_auswahl_ueberlebt_den_neuaufbau(self, kontext, ansicht, dialoge):
+        _projekte(kontext)
+        ansicht.aktualisieren()
+        ansicht.tabelle.setCurrentCell(2, 1)
+        vorher = self._markiert(ansicht)
+
+        ansicht.aktualisieren()
+
+        assert self._markiert(ansicht) == vorher
+
+    def test_sie_folgt_dem_projekt_an_seinen_neuen_platz(self, kontext, ansicht, dialoge):
+        """Der Kern: Umbenennen ändert die Sortierung, nicht die Auswahl."""
+        _projekte(kontext)
+        ansicht.aktualisieren()
+        ansicht.tabelle.setCurrentCell(2, 1)
+        erwartet = self._markiert(ansicht)
+
+        self._benenne_um(kontext, ansicht, "Aaa")
+        ansicht.aktualisieren()
+
+        assert self._markiert(ansicht) == erwartet, (
+            "die Auswahl zeigt nach dem Umbenennen auf ein anderes Projekt"
+        )
+
+    def test_ein_geloeschtes_projekt_laesst_die_auswahl_nicht_ins_leere_laufen(
+        self, kontext, ansicht, dialoge
+    ):
+        """Verschwindet das markierte Projekt, rückt die Auswahl nach — irgendwohin."""
+        from zeiterfassung.db import repo_projekte
+
+        _projekte(kontext)
+        ansicht.aktualisieren()
+        ansicht.tabelle.setCurrentCell(2, 1)
+        markiert = self._markiert(ansicht)
+
+        repo_projekte.loeschen(kontext.conn, markiert)
+        ansicht.aktualisieren()
+
+        neu = self._markiert(ansicht)
+        if ansicht.tabelle.rowCount():
+            assert neu is not None and neu != markiert
+        else:
+            assert neu is None
