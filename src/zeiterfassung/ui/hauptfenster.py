@@ -161,6 +161,12 @@ class Hauptfenster(QMainWindow):
 
         menue_hilfe = self.menuBar().addMenu("&Hilfe")
         menue_hilfe.addAction(self.aktionen["ansicht.kuerzel"])
+
+        aktion_einrichtung = QAction("Einrichtung …", self)
+        aktion_einrichtung.setMenuRole(QAction.MenuRole.NoRole)
+        aktion_einrichtung.triggered.connect(self.zeige_einrichtung)
+        menue_hilfe.addAction(aktion_einrichtung)
+
         menue_hilfe.addSeparator()
         aktion_log = QAction("Protokolldatei anzeigen", self)
         aktion_log.triggered.connect(self._zeige_logpfad)
@@ -197,6 +203,27 @@ class Hauptfenster(QMainWindow):
         self.tag_ansicht.zeige_heute()
         self.woche_ansicht.zeige_heute()
         self.zeige_und_aktiviere()
+
+    def zeige_einrichtung(self) -> None:
+        """Öffnet den Einrichtungsdialog.
+
+        Beim allerersten Start erscheint er von selbst; später ist er über das
+        Hilfemenü erreichbar, ohne sich aufzudrängen.
+        """
+        from zeiterfassung.ui.einrichtung import EinrichtungsDialog
+
+        dialog = EinrichtungsDialog(self.kontext, eltern=self)
+        # Die Rückmeldung des Hotkey-Dienstes soll im Dialog ankommen, solange er
+        # offen ist — sonst erführe man dort nie, ob das Kürzel greift.
+        self.bus.hotkey_status_geaendert.connect(dialog.hotkey_status)
+        try:
+            dialog.exec()
+        finally:
+            self.bus.hotkey_status_geaendert.disconnect(dialog.hotkey_status)
+
+        self.tag_ansicht.aktualisieren()
+        self.woche_ansicht.aktualisieren()
+        self.statistik_ansicht.aktualisieren()
 
     def zeige_und_aktiviere(self) -> None:
         """Macht das Fenster sichtbar und gibt ihm den Fokus."""

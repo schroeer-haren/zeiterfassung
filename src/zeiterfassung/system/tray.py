@@ -64,6 +64,7 @@ MELDUNG_DAUER_MS = 8000
 #: Kennung der Aktion „Sicherung anlegen" im Fenster (siehe
 #: :data:`zeiterfassung.services.tastenkuerzel.STANDARD_KUERZEL`).
 AKTION_SICHERN = "daten.sichern"
+AKTION_EINSTELLUNGEN = "ansicht.einstellungen"
 
 
 class TraySymbol(QObject):
@@ -135,13 +136,33 @@ class TraySymbol(QObject):
     # -- Menü -----------------------------------------------------------------
 
     def _baue_menue(self) -> QMenu:
+        """Das Menü hinter dem Symbol.
+
+        Es ist der einzige Weg, die Anwendung zu erreichen, wenn das Fenster
+        geschlossen ist — deshalb steht hier alles, was man in diesem Zustand
+        braucht: öffnen, den heutigen Tag zeigen, in die Einstellungen und beenden.
+        """
         menue = QMenu()
         menue.addAction(self._aktion("Fenster anzeigen", self._fenster_zeigen))
         menue.addAction(self._aktion("Heute", self._heute_zeigen))
+        menue.addSeparator()
+        menue.addAction(self._aktion("Einstellungen …", self._einstellungen_zeigen))
         menue.addAction(self._aktion("Sicherung anlegen", self._sichern))
         menue.addSeparator()
         menue.addAction(self._aktion("Beenden", self._beenden))
         return menue
+
+    def _einstellungen_zeigen(self) -> None:
+        """Öffnet das Fenster direkt auf der Seite der Einstellungen."""
+        aktion = getattr(self._fenster, "aktionen", {}).get(AKTION_EINSTELLUNGEN)
+        ausloesen = getattr(aktion, "trigger", None)
+        self._fenster.zeige_und_aktiviere()
+        if ausloesen is not None:
+            ausloesen()
+        else:
+            # Ohne die Aktion bleibt es beim geöffneten Fenster — immer noch besser
+            # als ein Klick, der gar nichts bewirkt.
+            _LOG.warning("Die Aktion %s gibt es am Fenster nicht.", AKTION_EINSTELLUNGEN)
 
     def _aktion(self, text: str, handler) -> QAction:
         """Eine Menüaktion mit dem Symbol als Elternteil — sie lebt so lange wie es."""

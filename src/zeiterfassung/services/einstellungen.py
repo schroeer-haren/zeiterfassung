@@ -35,11 +35,18 @@ SCHLUESSEL_BACKUP_ANZAHL = "backup.anzahl_behalten"
 SCHLUESSEL_HOTKEY = "hotkey.fenster_oeffnen"
 SCHLUESSEL_AUTOSTART = "autostart.aktiv"
 SCHLUESSEL_DARSTELLUNG = "darstellung.modus"
+SCHLUESSEL_UEBLICHE_START = "arbeitszeit.uebliche_start_min"
+SCHLUESSEL_UEBLICHE_ENDE = "arbeitszeit.uebliche_ende_min"
 
 #: Voreinstellungen für Werte, die nicht zur Arbeitszeit gehören.
 STANDARD_BACKUP_INTERVALL_STUNDEN = 24
 STANDARD_BACKUP_ANZAHL = 30
 STANDARD_HOTKEY = ""
+
+#: Der übliche Arbeitsrahmen: 7:00 bis 18:00. Er dient als Vorbelegung neuer
+#: Einträge und als Anhaltspunkt für die Tagesansicht.
+STANDARD_UEBLICHE_START = 7 * 60
+STANDARD_UEBLICHE_ENDE = 18 * 60
 
 
 def _als_liste(wert: Any, laenge: int, vorgabe: tuple[int, ...]) -> tuple[int, ...]:
@@ -136,6 +143,30 @@ def speichere_darstellung(conn: sqlite3.Connection, modus: str) -> None:
     if modus not in DARSTELLUNGS_MODI:
         modus = STANDARD_DARSTELLUNG
     repo_einstellungen.schreiben(conn, SCHLUESSEL_DARSTELLUNG, modus)
+
+
+def lade_uebliche_zeiten(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Der übliche Arbeitsbeginn und das übliche Ende, in Minuten seit Mitternacht.
+
+    Damit ist der Rahmen gemeint, in dem gearbeitet wird — etwa 7:00 bis 18:00. Ein
+    neuer Zeiteintrag beginnt mit dieser Startzeit, sodass für den häufigsten Fall
+    nur noch das Ende anzupassen ist.
+    """
+    start = _als_zahl(conn, SCHLUESSEL_UEBLICHE_START, STANDARD_UEBLICHE_START)
+    ende = _als_zahl(conn, SCHLUESSEL_UEBLICHE_ENDE, STANDARD_UEBLICHE_ENDE)
+
+    start = max(0, min(start, 1439))
+    ende = max(0, min(ende, 1440))
+    if ende <= start:
+        # Ein Ende vor dem Beginn ist keine Zeitspanne — dann gilt die Vorgabe.
+        return (STANDARD_UEBLICHE_START, STANDARD_UEBLICHE_ENDE)
+    return (start, ende)
+
+
+def speichere_uebliche_zeiten(conn: sqlite3.Connection, start: int, ende: int) -> None:
+    """Merkt sich den üblichen Arbeitsrahmen."""
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_UEBLICHE_START, int(start))
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_UEBLICHE_ENDE, int(ende))
 
 
 def lade_globalen_hotkey(conn: sqlite3.Connection) -> str:
