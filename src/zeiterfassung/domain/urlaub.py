@@ -13,10 +13,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from zeiterfassung.domain.fehler import ValidierungsFehler
-from zeiterfassung.domain.modelle import HALBTAGE_PRO_TAG, Abwesenheit, Urlaubskonto
+from zeiterfassung.domain.feiertage import FeiertagsProvider
+from zeiterfassung.domain.modelle import (
+    HALBTAGE_PRO_TAG,
+    Abwesenheit,
+    Arbeitszeit,
+    Urlaubskonto,
+)
 from zeiterfassung.konstanten import URLAUBSARTEN
 
 
@@ -164,3 +170,32 @@ def monatsverteilung(abwesenheiten: Sequence[Abwesenheit], jahr: int) -> dict[in
         verteilung[monat] = verteilung.get(monat, 0) + abwesenheit.halbtage
 
     return verteilung
+
+
+def arbeitstage_im_zeitraum(
+    von: date,
+    bis: date,
+    *,
+    arbeitszeit: Arbeitszeit,
+    feiertage: FeiertagsProvider,
+) -> list[date]:
+    """Die Arbeitstage zwischen ``von`` und ``bis``, beide eingeschlossen.
+
+    Ein Arbeitstag ist, was das eingestellte **Soll** hergibt: ein Wochentag mit
+    mehr als null Minuten und kein Feiertag. Maßgeblich ist damit die
+    Wocheneinstellung und nicht der Wochentagsname — wer samstags arbeitet,
+    bekommt seinen Urlaub auch am Samstag eingetragen.
+
+    Ein umgekehrter Zeitraum ergibt eine leere Liste: Lieber nichts tun als
+    etwas Unerwartetes.
+    """
+    if bis < von:
+        return []
+
+    tage: list[date] = []
+    tag = von
+    while tag <= bis:
+        if arbeitszeit.soll_fuer_wochentag(tag.isoweekday()) > 0 and not feiertage.ist_feiertag(tag):
+            tage.append(tag)
+        tag += timedelta(days=1)
+    return tage

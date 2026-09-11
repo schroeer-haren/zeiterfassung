@@ -164,6 +164,13 @@ class UrlaubAnsicht(QWidget):
         self.knopf_eintragen.setDefault(True)
         self.knopf_eintragen.clicked.connect(self.trage_tag_ein)
 
+        self.knopf_zeitraum = QPushButton("Zeitraum eintragen …")
+        self.knopf_zeitraum.setToolTip(
+            "Für mehrere Tage auf einmal, etwa den Sommerurlaub. Eingetragen "
+            "werden nur Arbeitstage — Wochenenden und Feiertage nicht."
+        )
+        self.knopf_zeitraum.clicked.connect(self.trage_zeitraum_ein)
+
         self.knopf_bearbeiten = QPushButton("Bearbeiten …")
         self.knopf_bearbeiten.clicked.connect(self.bearbeite_tag)
 
@@ -171,6 +178,7 @@ class UrlaubAnsicht(QWidget):
         self.knopf_loeschen.clicked.connect(self.loesche_tag)
 
         zeile.addWidget(self.knopf_eintragen)
+        zeile.addWidget(self.knopf_zeitraum)
         zeile.addWidget(self.knopf_bearbeiten)
         zeile.addWidget(self.knopf_loeschen)
         zeile.addStretch()
@@ -188,7 +196,8 @@ class UrlaubAnsicht(QWidget):
         QWidget.setTabOrder(self.knopf_vor, self.knopf_anspruch)
         QWidget.setTabOrder(self.knopf_anspruch, self.tabelle)
         QWidget.setTabOrder(self.tabelle, self.knopf_eintragen)
-        QWidget.setTabOrder(self.knopf_eintragen, self.knopf_bearbeiten)
+        QWidget.setTabOrder(self.knopf_eintragen, self.knopf_zeitraum)
+        QWidget.setTabOrder(self.knopf_zeitraum, self.knopf_bearbeiten)
         QWidget.setTabOrder(self.knopf_bearbeiten, self.knopf_loeschen)
 
     # -- Anzeige --------------------------------------------------------------
@@ -272,6 +281,17 @@ class UrlaubAnsicht(QWidget):
         vorgabe = heute if heute.year == self._jahr else date(self._jahr, 1, 1)
 
         dialog = AbwesenheitDialog(self.kontext, datum=vorgabe, parent=self)
+        dialog.exec()
+        self.aktualisieren()
+
+    def trage_zeitraum_ein(self) -> None:
+        """Trägt einen ganzen Zeitraum ein — nur an Arbeitstagen."""
+        from zeiterfassung.ui.dialog_urlaubszeitraum import UrlaubszeitraumDialog
+
+        heute = date.today()
+        start = heute if heute.year == self._jahr else date(self._jahr, 1, 1)
+
+        dialog = UrlaubszeitraumDialog(self.kontext, von=start, parent=self)
         dialog.exec()
         self.aktualisieren()
 
