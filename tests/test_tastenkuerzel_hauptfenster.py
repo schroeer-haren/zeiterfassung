@@ -396,3 +396,41 @@ class TestEigeneUndLeereKuerzel:
         # Die Aktion bleibt bedienbar — nur ohne Kürzel.
         assert fenster.aktionen["ansicht.urlaub"].isEnabled()
         fenster.close()
+
+
+class TestSchliessen:
+    """Das Kürzel zum Schließen legt das Fenster in den Hintergrund.
+
+    Gewünscht war ⌘W unter macOS und Strg+W unter Windows und Linux — in Qts
+    Schreibweise ist das eine Angabe: ``Ctrl+W``. Es ist bewusst **kein**
+    Beenden: Die Zeiterfassung läuft den ganzen Tag mit, und wer das Fenster
+    schließt, will es in der Regel nur aus dem Weg haben. Beendet wird weiterhin
+    über ``Ctrl+Q`` oder das Symbol in der Ablage.
+    """
+
+    def test_das_kuerzel_ist_vorbelegt(self):
+        from zeiterfassung.services.tastenkuerzel import finde_kuerzel
+
+        definition = finde_kuerzel("datei.schliessen")
+        assert definition is not None, "die Aktion fehlt in der Übersicht"
+        assert definition.standard == "Ctrl+W"
+
+    def test_es_legt_das_fenster_in_den_hintergrund(self, fenster, kontext, monkeypatch):
+        monkeypatch.setattr(type(fenster), "_tray_verfuegbar", lambda self: True)
+        fenster.show()
+        assert fenster.isVisible()
+
+        druecke(fenster, "Ctrl+W")
+
+        assert not fenster.isVisible(), (
+            "das Fenster ist nicht in den Hintergrund gegangen"
+        )
+
+    def test_es_beendet_die_anwendung_nicht(self, fenster, monkeypatch):
+        """Im Hintergrund heißt weiterhin erreichbar — nicht weg."""
+        monkeypatch.setattr(type(fenster), "_tray_verfuegbar", lambda self: True)
+        fenster.show()
+
+        druecke(fenster, "Ctrl+W")
+
+        assert fenster._beenden_erlaubt is False

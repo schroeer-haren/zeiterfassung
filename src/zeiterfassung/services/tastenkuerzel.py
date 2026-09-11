@@ -82,6 +82,9 @@ STANDARD_KUERZEL: tuple[KuerzelDefinition, ...] = (
     KuerzelDefinition("projekt.neu", "Neues Projekt anlegen", "Ctrl+Shift+N", "Projekte"),
     KuerzelDefinition("daten.sichern", "Sicherung anlegen", "Ctrl+S", "Daten"),
     KuerzelDefinition("daten.exportieren", "Excel-Export", "Ctrl+Shift+E", "Daten"),
+    # „Schließen" heißt hier bewusst nur: aus dem Weg. Die Zeiterfassung läuft
+    # den ganzen Tag mit; beendet wird über ``datei.beenden``.
+    KuerzelDefinition("datei.schliessen", "Fenster schließen", "Ctrl+W", "Allgemein"),
     KuerzelDefinition("datei.beenden", "Anwendung beenden", "Ctrl+Q", "Allgemein"),
 )
 

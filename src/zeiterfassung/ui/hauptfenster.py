@@ -114,6 +114,11 @@ class Hauptfenster(QMainWindow):
             "projekt.neu": self.projekt_ansicht.neues_projekt,
             "daten.sichern": self._sichere_jetzt,
             "daten.exportieren": self.exportiere_excel,
+            # ``close()`` und nicht ``hide()``: Das Schließen geht durch
+            # ``closeEvent``, und dort steht die Regel, wann das Fenster in den
+            # Hintergrund geht und wann wirklich beendet wird. Sie hier zu
+            # wiederholen hieße, zwei Wahrheiten zu pflegen.
+            "datei.schliessen": self.close,
             "datei.beenden": self.beenden,
         }
 
@@ -150,6 +155,7 @@ class Hauptfenster(QMainWindow):
         datei.addAction(self.aktionen["daten.sichern"])
         datei.addAction(self.aktionen["daten.exportieren"])
         datei.addSeparator()
+        datei.addAction(self.aktionen["datei.schliessen"])
         datei.addAction(self.aktionen["datei.beenden"])
 
         bearbeiten = self.menuBar().addMenu("&Bearbeiten")
