@@ -4,47 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (
-    QLabel,
-    QMainWindow,
-    QMessageBox,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QMainWindow, QMessageBox, QTabWidget, QWidget
 
 from zeiterfassung.konstanten import APP_NAME
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.services.tastenkuerzel import STANDARD_KUERZEL, lade_kuerzel
 from zeiterfassung.ui.einstellungen_ansicht import EinstellungenAnsicht
 from zeiterfassung.ui.projekt_ansicht import ProjektAnsicht
+from zeiterfassung.ui.statistik_ansicht import StatistikAnsicht
 from zeiterfassung.ui.tag_ansicht import TagAnsicht
 from zeiterfassung.ui.tastenkuerzel_ansicht import TastenkuerzelAnsicht
-
-
-class Platzhalter(QWidget):
-    """Vorläufiger Reiterinhalt, bis die eigentliche Ansicht steht."""
-
-    def __init__(self, titel: str, hinweis: str = "", parent: QWidget | None = None):
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        ueberschrift = QLabel(titel)
-        schrift = ueberschrift.font()
-        schrift.setPointSize(schrift.pointSize() + 4)
-        schrift.setBold(True)
-        ueberschrift.setFont(schrift)
-        ueberschrift.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        layout.addWidget(ueberschrift)
-        if hinweis:
-            text = QLabel(hinweis)
-            text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            text.setEnabled(False)
-            layout.addWidget(text)
+from zeiterfassung.ui.woche_ansicht import WochenAnsicht
 
 
 class Hauptfenster(QMainWindow):
@@ -87,17 +58,29 @@ class Hauptfenster(QMainWindow):
 
     def _baue_reiter(self) -> None:
         self.tag_ansicht = TagAnsicht(self.kontext)
+        self.woche_ansicht = WochenAnsicht(self.kontext)
         self.projekt_ansicht = ProjektAnsicht(self.kontext)
-        self.statistik_ansicht = Platzhalter("Statistik", "Auswertungen über Zeiträume")
+        self.statistik_ansicht = StatistikAnsicht(self.kontext)
         self.einstellungen_ansicht = EinstellungenAnsicht(self.kontext)
         self.tastenkuerzel_ansicht = TastenkuerzelAnsicht(self.kontext)
 
         self.reiter.addTab(self.tag_ansicht, "Heute")
-        self.reiter.addTab(Platzhalter("Woche", "Alle Tage der Woche"), "Woche")
+        self.reiter.addTab(self.woche_ansicht, "Woche")
         self.reiter.addTab(self.projekt_ansicht, "Projekte")
         self.reiter.addTab(self.statistik_ansicht, "Statistik")
         self.reiter.addTab(self.einstellungen_ansicht, "Einstellungen")
         self.reiter.addTab(self.tastenkuerzel_ansicht, "Tastenkürzel")
+
+        # Wird ein Reiter geöffnet, soll er den aktuellen Stand zeigen — sonst
+        # stünde dort der Stand vom Zeitpunkt des letzten Aufbaus.
+        self.reiter.currentChanged.connect(self._reiter_gewechselt)
+
+    def _reiter_gewechselt(self, nummer: int) -> None:
+        """Frischt die Ansicht auf, die gerade sichtbar geworden ist."""
+        ansicht = self.reiter.widget(nummer)
+        aktualisieren = getattr(ansicht, "aktualisieren", None)
+        if callable(aktualisieren):
+            aktualisieren()
 
     def _baue_aktionen(self) -> None:
         """Legt für jede Aktion ein QAction-Objekt an.
@@ -109,11 +92,11 @@ class Hauptfenster(QMainWindow):
             "eintrag.neu": self.tag_ansicht.neuer_eintrag,
             "eintrag.bearbeiten": self.tag_ansicht.bearbeite_eintrag,
             "eintrag.loeschen": self.tag_ansicht.loesche_eintrag,
-            "tag.heute": self.tag_ansicht.zeige_heute,
-            "tag.zurueck": lambda: self.tag_ansicht.verschiebe_tag(-1),
-            "tag.vor": lambda: self.tag_ansicht.verschiebe_tag(1),
-            "woche.zurueck": lambda: self.tag_ansicht.verschiebe_tag(-7),
-            "woche.vor": lambda: self.tag_ansicht.verschiebe_tag(7),
+            "tag.heute": self.zeige_heute,
+            "tag.zurueck": lambda: self._verschiebe_tag(-1),
+            "tag.vor": lambda: self._verschiebe_tag(1),
+            "woche.zurueck": lambda: self._verschiebe_woche(-1),
+            "woche.vor": lambda: self._verschiebe_woche(1),
             "ansicht.heute": lambda: self.reiter.setCurrentIndex(0),
             "ansicht.woche": lambda: self.reiter.setCurrentIndex(1),
             "ansicht.projekte": lambda: self.reiter.setCurrentIndex(2),
@@ -194,10 +177,25 @@ class Hauptfenster(QMainWindow):
 
     # -- Aktionen -------------------------------------------------------------
 
+    def _verschiebe_tag(self, tage: int) -> None:
+        """Wechselt auf die Tagesansicht und geht dort vor oder zurück.
+
+        Ein Kürzel soll vorhersehbar wirken: Wer „Tag zurück" drückt, will den Tag
+        sehen — nicht die Woche, in der er gerade war.
+        """
+        self.reiter.setCurrentIndex(0)
+        self.tag_ansicht.verschiebe_tag(tage)
+
+    def _verschiebe_woche(self, wochen: int) -> None:
+        """Wechselt auf die Wochenansicht und geht dort vor oder zurück."""
+        self.reiter.setCurrentIndex(1)
+        self.woche_ansicht.verschiebe_woche(wochen)
+
     def zeige_heute(self) -> None:
-        """Holt das Fenster nach vorn und wechselt auf den heutigen Tag."""
+        """Holt das Fenster nach vorn und zeigt den heutigen Tag."""
         self.reiter.setCurrentIndex(0)
         self.tag_ansicht.zeige_heute()
+        self.woche_ansicht.zeige_heute()
         self.zeige_und_aktiviere()
 
     def zeige_und_aktiviere(self) -> None:

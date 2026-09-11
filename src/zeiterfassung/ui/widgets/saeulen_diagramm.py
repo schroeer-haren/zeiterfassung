@@ -68,17 +68,15 @@ class SaeulenDiagramm(DiagrammWidget):
         flaeche = self.zeichenflaeche()
         ticks = achsen_ticks(min_wert, max_wert, 4)
 
-        def formatiere(wert: float) -> str:
-            # Die Achse zeigt Stunden, keine Minuten — sonst stehen dort Zahlen
-            # wie 480, mit denen niemand etwas anfängt.
-            return f"{wert:g}"
-
+        # Die Werte werden bereits in der Einheit übergeben, in der sie angezeigt
+        # werden sollen (Stunden). Hier darf deshalb nicht noch einmal umgerechnet
+        # werden — sonst stünde an der Achse 0,667 statt 40.
         self._raster_und_achse(
             maler,
             ticks,
             min_wert,
             max_wert,
-            formatiere=lambda wert: formatiere(wert / 60 if self._einheit == "h" else wert),
+            formatiere=lambda wert: f"{wert:g}",
         )
 
         grundlinie = position(0.0, min_wert, max_wert, flaeche.height()) + flaeche.top()
