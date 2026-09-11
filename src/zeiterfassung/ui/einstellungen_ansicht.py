@@ -221,22 +221,6 @@ class EinstellungenAnsicht(QWidget):
         )
         formular.addRow(self.anzeige_hotkey)
 
-        # Dieser Knopf erscheint nur, wenn macOS die Freigabe verlangt — dann führt
-        # er direkt an die richtige Stelle in den Systemeinstellungen.
-        self.knopf_berechtigung = QPushButton("Bedienungshilfen öffnen …")
-        self.knopf_berechtigung.clicked.connect(self._oeffne_bedienungshilfen)
-        self.knopf_berechtigung.setVisible(False)
-
-        # In einem Behälter mit Dehnung, damit der Knopf seine natürliche Breite
-        # behält: Direkt in die Formularzeile gesetzt, zöge er sich über die
-        # ganze Breite und setzte seinen Text mittig.
-        berechtigung_zeile = QHBoxLayout()
-        berechtigung_zeile.addWidget(self.knopf_berechtigung)
-        berechtigung_zeile.addStretch()
-        berechtigung_behaelter = QWidget()
-        berechtigung_behaelter.setLayout(berechtigung_zeile)
-        formular.addRow(berechtigung_behaelter)
-
         self.schalter_autostart = QCheckBox("Beim Anmelden automatisch starten")
         self.schalter_autostart.toggled.connect(self._autostart_geaendert)
         formular.addRow(self.schalter_autostart)
@@ -517,7 +501,6 @@ class EinstellungenAnsicht(QWidget):
         """Zeigt an, ob das Kürzel wirkt — und wenn nicht, warum."""
         farben = {
             "ok": "#10B981",
-            "keine_berechtigung": "#F59E0B",
             "wayland": "#F59E0B",
             "ungueltig": "#EF4444",
             "fehler": "#EF4444",
@@ -525,23 +508,6 @@ class EinstellungenAnsicht(QWidget):
         farbe = farben.get(grund, "#6B7280")
         self.anzeige_hotkey.setText(f'<span style="color:{farbe}">{meldung}</span>')
         self.anzeige_hotkey.setTextFormat(Qt.TextFormat.RichText)
-
-        if grund == "keine_berechtigung":
-            self.knopf_berechtigung.setVisible(True)
-        else:
-            self.knopf_berechtigung.setVisible(False)
-
-    def _oeffne_bedienungshilfen(self) -> None:
-        """Öffnet die macOS-Einstellungen für die Bedienungshilfen."""
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-
-        QDesktopServices.openUrl(
-            QUrl(
-                "x-apple.systempreferences:com.apple.preference.security"
-                "?Privacy_Accessibility"
-            )
-        )
 
     def _autostart_geaendert(self) -> None:
         """Trägt die Anwendung ins Anmeldeobjekt ein oder entfernt sie wieder."""

@@ -127,14 +127,19 @@ class TestBetrieb:
     sieht neben den kompakten Knöpfen der übrigen Gruppen falsch aus.
     """
 
-    def test_der_berechtigungsknopf_zieht_nicht_ueber_die_breite(self, ansicht):
-        knopf = ansicht.knopf_berechtigung
-        knopf.setVisible(True)
+    def test_der_uebernehmen_knopf_zieht_nicht_ueber_die_breite(self, ansicht):
+        """Direkt in die Formularzeile gesetzt, zöge er sich über die ganze Breite.
+
+        Dagegen steht der Behälter mit einer Dehnung am Ende — der Knopf behält
+        damit seine natürliche Breite.
+        """
+        from PySide6.QtWidgets import QApplication, QPushButton
+
+        knopf = next(
+            k for k in ansicht.findChildren(QPushButton) if k.text() == "Übernehmen"
+        )
         ansicht.resize(900, 1600)
         ansicht.show()
-
-        from PySide6.QtWidgets import QApplication
-
         QApplication.processEvents()
 
         assert knopf.width() < 400, (

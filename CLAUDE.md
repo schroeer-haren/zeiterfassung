@@ -164,12 +164,14 @@ die Anwendungsübersicht schauen an ganz anderen Stellen nach. Deshalb legt
 
 Drei Fallstricke, die dort stehen und nicht ohne Grund:
 
-- **Der macOS-Starter braucht `exec` und einen absoluten Pfad.** Ohne `exec` wäre
-  `/bin/sh` der App-Prozess und die Anwendung nur ihr Kind — Dock, Fensterzuordnung
-  und die Bedienungshilfen-Freigabe hängen aber am App-Prozess. Von Finder gestartete
-  Programme erben den Suchpfad von `launchd`, und der enthält `~/.local/bin` nicht.
-- **`LSEnvironment` gehört nicht in die `Info.plist`.** Gemessen: Ein Bündel mit
-  diesem Eintrag startet nicht mehr, sobald das Ausführbare ein Skript ist (−54).
+- **Das Bündel selbst baut PyInstaller** (`verpackung/zeiterfassung.spec`), nicht
+  dieses Modul. Hier wird nur der Ort bestimmt und eingetragen. Früher stand dort ein
+  selbstgeschriebener Starter aus `/bin/sh` — samt `exec` und `LSEnvironment`-Regeln,
+  damit Dock und Fensterzuordnung am richtigen Prozess hängen. Mit dem Bau entfällt
+  das: Das Ausführbare **ist** der Programmprozess.
+- **Das Bündel wird signiert, und zwar mit einer stabilen Anforderung**
+  (`werkzeuge/einrichten.py`). Ohne sie hängt die Signatur am Hash und ändert sich
+  bei jedem Bau — siehe die Hotkey-Falle weiter unten unter „Fallstricke".
 - **Symbole gehören nicht ins Werkzeugverzeichnis.** Das räumt ein
   `uv tool uninstall` weg; die Verknüpfung stünde danach ohne Symbol da.
 
@@ -196,13 +198,32 @@ besteht, ohne etwas geprüft zu haben.
 Qt-Methode aufrufen — immer `QMetaObject.invokeMethod(..., Qt.ConnectionType.QueuedConnection)`
 mit einem parameterlosen Slot.
 
-**Auf macOS läuft der Hotkey über Quartz, nicht über pynput.** Das war ein
-gemeldeter Fehler: pynput meldete „ok", löste aber nie aus. Die Ursache war, dass
-die Modifikatortasten dort nicht als eigene Ereignisse ankommen — ein Beobachter,
-der jede Taste protokolliert, sieht bei `⌘⌥T` nur das Zeichen `†` und zweimal einen
-leeren Tastencode. Der Quartz-Beobachter liest die Modifikatortasten stattdessen aus
-den Merkmalen des Ereignisses. Wer hier etwas ändert, sollte nachmessen:
-`werkzeuge/durchlauf.py` und ein Test mit `osascript` zeigen sofort, ob es noch
+**Auf macOS läuft der Hotkey über Carbon, nicht über pynput und nicht über einen
+Ereignis-Beobachter.** Zwei gemeldete Fehler stecken darin:
+
+1. pynput meldete „ok", löste aber nie aus — die Modifikatortasten kommen dort nicht
+   als eigene Ereignisse an. Ein Beobachter, der jede Taste protokolliert, sieht bei
+   `⌘⌥T` nur das Zeichen `†` und zweimal einen leeren Tastencode.
+2. Der daraufhin gebaute Beobachter über `Quartz` **hörte alle Tastendrücke mit**.
+   Dafür verlangt macOS die Freigabe unter „Bedienungshilfen", und die hängt an der
+   Signatur der Anwendung: Nach einem Neubau zeigt sie auf eine ältere Fassung, die
+   Systemeinstellungen behaupten weiter „freigegeben", und das Kürzel löst trotzdem
+   nicht aus. Gemessen: aus dem Terminal `AXIsProcessTrusted: True` (die Freigabe des
+   Terminals wird mitbenutzt), aus dem Bündel `False`. Das Kürzel arbeitete deshalb
+   bei `uv run zeiterfassung`, aber nicht in der installierten Anwendung.
+
+`RegisterEventHotKey` meldet **eine** Kombination an, statt alle Tastendrücke
+mitzuhören; dafür verlangt macOS nichts. Die Anbindung liegt in
+`system/hotkey_carbon.py` und geht über `ctypes` — `import Carbon` gibt es im
+installierten pyobjc nicht.
+
+**Die Namensfalle dabei:** Qt und macOS benutzen dieselben Wörter für verschiedene
+Tasten. In Qt ist `Ctrl` die Befehlstaste ⌘ und `Meta` die Steuerungstaste ⌃; in
+Carbon heißt die Befehlstaste `cmdKey`. Wörtlich übersetzt würde `Ctrl+Alt+T` zu ⌃⌥T
+statt zu ⌘⌥T — und löste nicht aus, obwohl „eingerichtet" gemeldet wurde. Die
+Umrechnung folgt deshalb **Qt**, nicht dem Wörterbuch.
+
+Wer hier etwas ändert, sollte nachmessen: `werkzeuge/durchlauf.py` zeigt, ob noch
 auslöst. Windows und Linux behalten pynput.
 
 **`QApplication.setQuitOnLastWindowClosed(False)`** ist gesetzt: Das Schließen des
@@ -220,6 +241,11 @@ heller und dunkler Modus beide funktionieren.
 wird dort still ignoriert). Das wird erkannt und ehrlich gemeldet, statt einen Hotkey
 vorzugaukeln, der nicht auslöst.
 
-**Auf macOS braucht der Hotkey die Bedienungshilfen-Freigabe.** Ohne sie wirft macOS
-keinen Fehler — der Listener empfängt einfach nichts. Deshalb wird
-`AXIsProcessTrusted()` abgefragt.
+**Auf macOS braucht der Hotkey keine Freigabe** — und darf auch keine brauchen.
+`RegisterEventHotKey` meldet eine Kombination an, statt Tastendrücke mitzuhören;
+was man nicht sieht, darf man nicht sehen. Deshalb kommt `AXIsProcessTrusted()`
+hier nirgends mehr vor: Eine Abfrage wäre das Eingeständnis, wieder mitzuhören.
+
+Ist die Kombination schon von einem anderen Programm belegt, liefert die Anmeldung
+einen Fehler. Der wird gemeldet, samt der naheliegenden Erklärung — statt ein
+Kürzel als eingerichtet auszuweisen, das nie auslöst.

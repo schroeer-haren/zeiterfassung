@@ -139,7 +139,9 @@ def _sichere_einzelinstanz() -> QLockFile | None:
     verzeichnis = QStandardPaths.writableLocation(
         QStandardPaths.StandardLocation.TempLocation
     )
-    sperre = QLockFile(f"{verzeichnis}/{APP_NAME}.lock")
+    # Der Pfad über Path und nicht per Schrägstrich zusammengesetzt: Unter
+    # Windows ist der umgekehrte Schrägstrich der richtige.
+    sperre = QLockFile(str(Path(verzeichnis) / f"{APP_NAME}.lock"))
     sperre.setStaleLockTime(30_000)
     if sperre.tryLock(100):
         return sperre

@@ -49,6 +49,35 @@ def _moduldateien() -> list[Path]:
     return sorted(PAKET.rglob("*.py"))
 
 
+def _schraegstrich_verweise(quelle: str) -> list[int]:
+    """Zeilen, in denen ein Pfad per Schrägstrich zusammengesetzt wird.
+
+    Gesucht wird **im Syntaxbaum**, nicht im Text. Eine Textsuche nach ``"/"``
+    schlägt auch bei einem Schrägstrich an, der gar kein Pfad ist — als
+    Tastenname etwa oder als Satzzeichen.
+
+    Angeschlagen wird nur die Verkettung mit ``+`` und einem alleinstehenden
+    ``"/"``. Das ist die Form, in der ein Pfad versehentlich zusammengesetzt
+    wird. Ein f-String bleibt außen vor, obwohl dort dasselbe passieren kann:
+    ``f"user/{kennung}"`` für ``launchctl`` ist keine Pfadangabe, und ein
+    Syntaxbaum kann die beiden nicht auseinanderhalten. Lieber eine Lücke als
+    ein Wächter, der richtigen Code anmeckert.
+
+    ``Path("a") / "b"`` bleibt erlaubt: Das ist der Schrägstrich als Operator
+    auf ``Path``, nicht als Zeichen in einer Zeichenkette.
+    """
+    stellen: list[int] = []
+    for knoten in ast.walk(ast.parse(quelle)):
+        if not isinstance(knoten, ast.BinOp) or not isinstance(knoten.op, ast.Add):
+            continue
+        if any(
+            isinstance(seite, ast.Constant) and seite.value == "/"
+            for seite in (knoten.left, knoten.right)
+        ):
+            stellen.append(knoten.lineno)
+    return sorted(set(stellen))
+
+
 class TestImportierbarkeit:
     """Kein Modul darf beim Import etwas verlangen, das es hier nicht gibt."""
 
@@ -216,7 +245,23 @@ class TestKeinePlattformAnnahmen:
     def test_pfade_werden_ueber_pathlib_gebaut(self):
         """Zusammengesetzte Pfade gehören über ``Path`` gebildet, nicht per Zeichenkette."""
         for datei in _moduldateien():
-            inhalt = datei.read_text(encoding="utf-8")
-            assert '"/"' not in inhalt.replace("'/'", ""), (
-                f"{datei.relative_to(PAKET)}: Pfade nicht per Schrägstrich zusammensetzen"
+            stellen = _schraegstrich_verweise(datei.read_text(encoding="utf-8"))
+            assert not stellen, (
+                f"{datei.relative_to(PAKET)}: Pfade nicht per Schrägstrich "
+                f"zusammensetzen (Zeilen {stellen})"
             )
+
+    def test_der_waechter_greift_ueberhaupt(self):
+        """Ein Wächter, der nichts findet, weil er nichts sucht, ist wertlos."""
+        assert _schraegstrich_verweise('p = ordner + "/" + name')
+        assert _schraegstrich_verweise('p = "/" + name')
+
+    def test_der_waechter_schlaegt_bei_keinem_pfad_an(self):
+        """Und er darf auch nicht anmeckern, was gar kein Pfad ist.
+
+        Ein Schrägstrich als Tastenname, als Satzzeichen oder in der Domäne von
+        ``launchctl`` ist keiner — dort ist er Teil der Syntax und muss bleiben.
+        """
+        assert not _schraegstrich_verweise('TASTEN = {"/": 44, ".": 47}')
+        assert not _schraegstrich_verweise('p = Path("a") / "b"')
+        assert not _schraegstrich_verweise('self._rufe("bootstrap", f"user/{kennung}")')

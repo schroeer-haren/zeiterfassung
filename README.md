@@ -268,14 +268,20 @@ Die Anwendung läuft auf macOS, Windows und Linux. An einigen Stellen geht es ni
 |---|---|---|---|
 | Datenordner | `~/Library/Application Support/Zeiterfassung` | `%APPDATA%\Zeiterfassung` | `~/.local/share/Zeiterfassung` |
 | Automatischer Start | Anmeldeobjekt (LaunchAgent) | Registry-Eintrag | `.desktop`-Datei in `~/.config/autostart` |
-| Globale Tastenkürzel | eigener Beobachter über Quartz | pynput | pynput (nur unter X11) |
+| Globale Tastenkürzel | Anmeldung beim System (Carbon) | pynput | pynput (nur unter X11) |
 | Tray-Symbol | ja | ja | ja, unter GNOME mit AppIndicator-Erweiterung |
 
-**Zum globalen Tastenkürzel auf macOS:** Es braucht die Freigabe unter
-*Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen*. Ohne sie kommen
-Tastendrücke gar nicht erst an — macOS meldet dabei keinen Fehler. Die
-Einstellungsseite erkennt das und bietet einen Knopf an, der direkt an die richtige
-Stelle führt.
+**Zum globalen Tastenkürzel auf macOS:** Es braucht **keine** Sonderfreigabe. Die
+Anwendung meldet die Kombination beim System an, statt alle Tastendrücke mitzuhören —
+und was sie nicht sieht, dafür muss sie auch nichts dürfen. Früher war das anders,
+und das war eine Fehlerquelle: Die Freigabe unter *Bedienungshilfen* hängt an der
+Signatur der Anwendung, zeigt nach einem Neubau also auf eine ältere Fassung. Die
+Systemeinstellungen behaupteten weiter, alles sei freigegeben, und das Kürzel löste
+trotzdem nicht mehr aus.
+
+Ist die Kombination schon von einem anderen Programm belegt, sagt die
+Einstellungsseite das — statt ein Kürzel als eingerichtet auszuweisen, das nie
+auslöst.
 
 **Unter Linux mit Wayland** sind globale Tastenkürzel technisch nicht möglich: Die
 Sitzung gibt Tastendrücke nicht an einzelne Anwendungen weiter. Die

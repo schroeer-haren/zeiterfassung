@@ -5,8 +5,8 @@ erreichbar. Er kann deshalb jederzeit abgeschaltet werden (``setze("")``), ohne
 dass etwas fehlt.
 
 **Zwei Wege, je nach System.** Auf Windows und Linux wird ``pynput`` benutzt. Auf
-macOS dagegen ein unmittelbarer Beobachter über ``Quartz`` (:class:`QuartzHotkey`)
-— aus zwei Gründen, die beide gemessen wurden:
+macOS dagegen die Anmeldung über Carbon (:class:`~zeiterfassung.system.hotkey_carbon.CarbonHotkey`)
+— aus drei Gründen, die alle gemessen wurden:
 
 1. ``pynput`` verwirft **injizierte** Ereignisse (``GlobalHotKeys._on_press``
    beginnt mit ``if not injected``). Ein Kürzel lässt sich damit nicht einmal
@@ -14,10 +14,20 @@ macOS dagegen ein unmittelbarer Beobachter über ``Quartz`` (:class:`QuartzHotke
 2. Auf macOS verändert die Wahltaste das Zeichen: ``Alt+T`` ergibt ``†``, und
    die Modifikatortasten kommen nicht als eigene Ereignisse an. Ein Beobachter,
    der die Merkmale des Ereignisses ausliest, kennt dieses Problem nicht.
+3. **Der Beobachter braucht die Bedienungshilfen-Freigabe** — und die hängt an
+   der Signatur der Anwendung. Nach einem Neubau zeigt sie auf eine ältere
+   Fassung: Die Systemeinstellungen behaupten weiter, alles sei freigegeben, und
+   das Kürzel löst trotzdem nicht mehr aus. Genau das war ein gemeldeter Fehler:
+   mit ``uv run zeiterfassung`` arbeitete es, in der installierten Anwendung
+   nicht. ``RegisterEventHotKey`` meldet dagegen **eine** Kombination anstatt
+   alle Tastendrücke mitzuhören; was man nicht sieht, darf man nicht sehen, und
+   dafür verlangt macOS nichts.
 
-Mit dem Quartz-Weg wurde ``Ctrl+Alt+T`` nachweislich ausgelöst — mit dem
-pynput-Weg nicht, obwohl beide „ok" meldeten. Genau deshalb gibt es
-:func:`backend_fuer`.
+Mit dem Weg über Carbon wurde das Auslösen nachgewiesen — bis hin zu der Frage,
+ob Qts Ereignisschleife die Ereignisse überhaupt abholt. Sie tut es.
+
+Die Einzelheiten, samt der Namensfalle zwischen Qt und macOS, stehen in
+:mod:`zeiterfassung.system.hotkey_carbon`.
 
 **Die Thread-Grenze ist der kritischste Punkt dieses Moduls.** Beide Beobachter
 laufen in einem eigenen Thread. Aus diesem Thread heraus darf **niemals** direkt
@@ -42,10 +52,8 @@ Fenster), nicht der Programmstart. Der Import dieses Moduls startet nichts.
 **Einschränkungen, die man kennen sollte:**
 
 * Unter Wayland gibt es keine globalen Kürzel — siehe :meth:`HotkeyDienst.setze`.
-* Unter macOS verändert die Wahltaste (Option/Alt) das Zeichen, das aus einer
-  Taste wird: ``Alt+T`` erzeugt „†". Der Quartz-Weg liest zwar die Merkmale des
-  Ereignisses aus und ist davon nicht betroffen, empfehlenswert bleiben auf macOS
-  aber Kürzel mit ``Ctrl`` (⌘) und ``Shift``.
+* Ein bereits von einem anderen Programm belegtes Kürzel lässt sich nicht
+  anmelden. Das wird gemeldet statt still hingenommen.
 """
 
 from __future__ import annotations
@@ -61,18 +69,15 @@ from zeiterfassung.domain.fehler import DomaenenFehler
 
 __all__ = [
     "GRUND_FEHLER",
-    "GRUND_KEINE_BERECHTIGUNG",
     "GRUND_OK",
     "GRUND_UNGUELTIG",
     "GRUND_WAYLAND",
     "HotkeyDienst",
     "HotkeyStatus",
     "PynputHotkey",
-    "QuartzHotkey",
     "backend_fuer",
     "pruefe_sequenz",
     "zu_pynput",
-    "zu_quartz",
 ]
 
 _LOG = logging.getLogger(__name__)
@@ -80,7 +85,6 @@ _LOG = logging.getLogger(__name__)
 #: Gründe, warum ein Kürzel nicht arbeitet — die Oberfläche entscheidet danach,
 #: ob sie nur eine Zeile anzeigt oder eine Anleitung.
 GRUND_OK = "ok"
-GRUND_KEINE_BERECHTIGUNG = "keine_berechtigung"
 GRUND_WAYLAND = "wayland"
 GRUND_UNGUELTIG = "ungueltig"
 GRUND_FEHLER = "fehler"
@@ -343,19 +347,6 @@ class HotkeyDienst(QObject):
             self._status = HotkeyStatus(aktiv=False, meldung=meldung, grund=GRUND_UNGUELTIG)
             return self._status
 
-        if not _bedienungshilfen_erteilt():
-            self._status = HotkeyStatus(
-                aktiv=False,
-                meldung=(
-                    "macOS hat der Anwendung die Bedienungshilfen nicht erlaubt, "
-                    "deshalb kommen Tastendrücke gar nicht erst an. Freigeben unter "
-                    "„Systemeinstellungen → Datenschutz & Sicherheit → "
-                    "Bedienungshilfen“ und die Anwendung dort einschalten."
-                ),
-                grund=GRUND_KEINE_BERECHTIGUNG,
-            )
-            return self._status
-
         self._backend = backend_fuer()
         try:
             meldung = self._backend.starte(sequenz, self._aus_dem_listener)
@@ -450,215 +441,6 @@ def _ist_wayland() -> bool:
     return os.environ.get("XDG_SESSION_TYPE", "").strip().lower() == "wayland"
 
 
-def _bedienungshilfen_erteilt() -> bool:
-    """Ob macOS der Anwendung Bedienungshilfen erlaubt.
-
-    Fehlt die Freigabe, wirft das Anlegen des Listeners **keinen** Fehler — er
-    läuft einfach, ohne je etwas zu empfangen. Ohne diese Prüfung bekäme der
-    Nutzer ein Kürzel gemeldet, das stumm nichts tut.
-
-    Lässt sich die Frage nicht beantworten (anderes System, fehlende
-    Abhängigkeit), gilt sie als erlaubt: Eine fehlende Prüfung darf die Funktion
-    nicht blockieren.
-    """
-    if sys.platform != "darwin":
-        return True
-    try:
-        from ApplicationServices import AXIsProcessTrusted
-    except Exception as fehler:  # noqa: BLE001 — Import darf auf nichts stören
-        _LOG.debug("Bedienungshilfen lassen sich nicht prüfen: %s", fehler)
-        return True
-    try:
-        return bool(AXIsProcessTrusted())
-    except Exception as fehler:  # noqa: BLE001
-        _LOG.debug("AXIsProcessTrusted meldete einen Fehler: %s", fehler)
-        return True
-
-
-# -- macOS: eigener Ereignis-Beobachter ----------------------------------------
-#
-# Warum ein zweiter Weg neben pynput?
-#
-# 1. pynput verwirft **injizierte** Ereignisse: ``GlobalHotKeys._on_press`` beginnt
-#    mit ``if not injected``. Ein Kürzel lässt sich damit grundsätzlich nicht
-#    automatisch prüfen — und ob es mit einer echten Taste auslöst, bleibt bis zum
-#    Handgriff am Gerät offen.
-# 2. Auf macOS verändert die Wahltaste das Zeichen: ``Alt+T`` ergibt ``†``. Eine
-#    Kombination mit Alt kann deshalb ausbleiben.
-#
-# Ein unmittelbarer Beobachter über ``Quartz`` liest die Modifikatortasten aus den
-# Merkmalen des Ereignisses statt aus eigenen Tastendrücken und kennt beide Probleme
-# nicht. ``pyobjc`` ist ohnehin schon als Abhängigkeit von pynput vorhanden.
-
-#: Merkmale eines Tastaturereignisses. In Qt bedeutet „Ctrl" auf macOS die
-#: Befehlstaste — deshalb steht hier CMD für Ctrl.
-QUARTZ_SHIFT = 1 << 17
-QUARTZ_CTRL = 1 << 18
-QUARTZ_ALT = 1 << 19
-QUARTZ_CMD = 1 << 20
-
-#: Tastencodes eines Macs. Die Belegung ist hardwarenah und vom Tastaturlayout
-#: unabhängig — hier stehen die Codes der US-Belegung, die auch deutsche Tastaturen
-#: für diese Tasten verwenden.
-_QUARTZ_TASTEN: dict[str, int] = {
-    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
-    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19,
-    "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "o": 31,
-    "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
-    "return": 36, "enter": 36, "tab": 48, "space": 49, "backspace": 51,
-    "escape": 53, "esc": 53, "delete": 117,
-    "left": 123, "right": 124, "down": 125, "up": 126,
-    "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
-    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
-    "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
-}
-
-#: Qt-Schreibweise der Zusatztasten auf die Merkmale von macOS.
-_QUARTZ_MODIFIKATOREN: dict[str, int] = {
-    "ctrl": QUARTZ_CMD,
-    "control": QUARTZ_CMD,
-    "meta": QUARTZ_CTRL,
-    "cmd": QUARTZ_CMD,
-    "command": QUARTZ_CMD,
-    "alt": QUARTZ_ALT,
-    "option": QUARTZ_ALT,
-    "shift": QUARTZ_SHIFT,
-}
-
-
-def zu_quartz(sequenz: str) -> tuple[int, int] | None:
-    """Rechnet ein Qt-Tastenkürzel in Tastencode und Merkmale für macOS um.
-
-    Gibt ``None`` zurück, wenn die Angabe unbrauchbar ist — dann wird gar kein
-    Beobachter angelegt, statt einen, der nie auslöst.
-    """
-    if not sequenz or not sequenz.strip():
-        return None
-
-    teile = [teil.strip().lower() for teil in sequenz.split("+") if teil.strip()]
-    if not teile:
-        return None
-
-    merkmale = 0
-    taste: str | None = None
-    for teil in teile:
-        if teil in _QUARTZ_MODIFIKATOREN:
-            merkmale |= _QUARTZ_MODIFIKATOREN[teil]
-        elif taste is None and teil in _QUARTZ_TASTEN:
-            taste = teil
-        else:
-            return None
-
-    if taste is None:
-        return None
-    # Eine Zusatztaste allein löst nichts aus.
-    if not merkmale:
-        return None
-
-    return (_QUARTZ_TASTEN[taste], merkmale)
-
-
-class QuartzHotkey:
-    """Beobachtet Tastatureingaben über den Ereignisdienst von macOS."""
-
-    def __init__(self) -> None:
-        self._tap = None
-        self._loop = None
-        self._thread = None
-        self._ausgeloest = None
-        self._merkmale = 0
-        self._keycode = -1
-
-    @property
-    def laeuft(self) -> bool:
-        return self._tap is not None
-
-    def starte(self, sequenz: str, ausgeloest) -> str | None:
-        """Legt den Beobachter an. Gibt eine Meldung zurück, wenn es nicht geht."""
-        umgerechnet = zu_quartz(sequenz)
-        if umgerechnet is None:
-            return f"Das Tastenkürzel „{sequenz}“ lässt sich auf diesem System nicht einrichten."
-        self._keycode, self._merkmale = umgerechnet
-        self._ausgeloest = ausgeloest
-
-        try:
-            import Quartz
-        except ImportError:
-            return "Der Tastaturdienst von macOS ist nicht verfügbar (pyobjc fehlt)."
-
-        tap = Quartz.CGEventTapCreate(
-            Quartz.kCGSessionEventTap,
-            Quartz.kCGHeadInsertEventTap,
-            # Nur beobachten, nicht unterdrücken: Das Kürzel soll andere Programme
-            # nicht daran hindern, dieselbe Taste zu empfangen.
-            Quartz.kCGEventTapOptionListenOnly,
-            Quartz.CGEventMaskBit(Quartz.kCGEventKeyDown),
-            self._bei_ereignis,
-            None,
-        )
-        if tap is None:
-            return (
-                "macOS hat den Zugriff auf Tastatureingaben nicht erlaubt. "
-                "Freigeben unter „Systemeinstellungen → Datenschutz & Sicherheit → "
-                "Bedienungshilfen“."
-            )
-
-        from threading import Thread
-
-        def laufen() -> None:
-            quelle = Quartz.CFMachPortCreateRunLoopSource(None, tap, 0)
-            self._loop = Quartz.CFRunLoopGetCurrent()
-            Quartz.CFRunLoopAddSource(self._loop, quelle, Quartz.kCFRunLoopCommonModes)
-            Quartz.CGEventTapEnable(tap, True)
-            Quartz.CFRunLoopRun()
-
-        self._tap = tap
-        self._thread = Thread(target=laufen, daemon=True, name="HotkeyBeobachter")
-        self._thread.start()
-        return None
-
-    def stoppe(self) -> None:
-        """Beendet den Beobachter und den zugehörigen Thread."""
-        tap, self._tap = self._tap, None
-        loop, self._loop = self._loop, None
-        if loop is not None:
-            try:
-                import Quartz
-
-                Quartz.CFRunLoopStop(loop)
-            except Exception as fehler:  # noqa: BLE001 — beim Beenden nicht mehr wichtig
-                _LOG.debug("Der Beobachter ließ sich nicht anhalten: %s", fehler)
-        if tap is not None:
-            try:
-                import Quartz
-
-                Quartz.CGEventTapEnable(tap, False)
-            except Exception as fehler:  # noqa: BLE001
-                _LOG.debug("Der Beobachter ließ sich nicht abschalten: %s", fehler)
-        self._thread = None
-        self._ausgeloest = None
-
-    def _bei_ereignis(self, proxy, typ, ereignis, refcon):
-        """Läuft im Thread des Beobachters — hier darf nichts mit Qt geschehen."""
-        try:
-            import Quartz
-
-            if typ == Quartz.kCGEventKeyDown:
-                merkmale = Quartz.CGEventGetFlags(ereignis)
-                code = Quartz.CGEventGetIntegerValueField(
-                    ereignis, Quartz.kCGKeyboardEventKeycode
-                )
-                # Die Merkmale enthalten mehr als die gedrückten Zusatztasten;
-                # deshalb wird auf die gesuchten geprüft statt auf Gleichheit.
-                if code == self._keycode and (merkmale & self._merkmale) == self._merkmale:
-                    if self._ausgeloest is not None:
-                        self._ausgeloest()
-        except Exception as fehler:  # noqa: BLE001 — ein Fehler darf den Beobachter nicht beenden
-            _LOG.debug("Fehler beim Auswerten des Tastenereignisses: %s", fehler)
-        # Das Ereignis unverändert weiterreichen.
-        return ereignis
-
-
 class PynputHotkey:
     """Beobachtet Tastatureingaben über pynput — für Windows und Linux."""
 
@@ -703,10 +485,16 @@ class PynputHotkey:
 def backend_fuer(plattform: str | None = None):
     """Wählt die Umsetzung für das jeweilige System.
 
-    Auf macOS kommt der eigene Beobachter zum Einsatz, auf allen anderen Systemen
-    pynput.
+    Auf macOS wird die Kombination beim System angemeldet (Carbon), auf allen
+    anderen Systemen beobachtet pynput die Tastatur.
+
+    Der Import steht hier und nicht oben im Modul: ``hotkey_carbon`` lädt zwar
+    nur ``ctypes``, aber diese Funktion ist die einzige Stelle, die es braucht —
+    und der Programmstart soll davon unberührt bleiben.
     """
     gewaehlt = sys.platform if plattform is None else plattform
     if gewaehlt == "darwin":
-        return QuartzHotkey()
+        from zeiterfassung.system.hotkey_carbon import CarbonHotkey
+
+        return CarbonHotkey()
     return PynputHotkey()
