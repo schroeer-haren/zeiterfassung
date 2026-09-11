@@ -1,0 +1,132 @@
+# Zeiterfassung
+
+Lokale Desktop-Zeiterfassung: Projekte mit Aktiv-Kennzeichen, Zeiten als Von–Bis-Blöcke,
+Sollarbeitszeit mit Überstundenkonto, Urlaub und Feiertage, Statistiken, Excel-Export,
+Datensicherung, Tray-Symbol, globaler Hotkey und Autostart.
+
+Alles bleibt auf dem eigenen Rechner. Kein Server, keine Anmeldung, kein Abo.
+
+## Befehle
+
+```bash
+uv run zeiterfassung              # Anwendung starten
+uv run pytest                     # alle Tests (läuft in unter einer Sekunde)
+uv run pytest tests/test_soll.py -v
+uv tool install .                 # als Kommando "zeiterfassung" installieren
+uv run python werkzeuge/erzeuge_icons.py <bild>   # Symbole neu rastern
+```
+
+Es gibt zusätzlich `zeiterfassung-cli` mit `db-info`, `backup-now` und `export` —
+für den Fall, dass die Oberfläche nicht startet.
+
+## Aufbau
+
+```
+src/zeiterfassung/
+  domain/      Fachlogik — REINES Python
+  db/          SQLite: Schema, Migrationen, Repositories
+  services/    Orchestrierung, Sicherung, Export, Tastenkürzel, Signal-Bus
+  ui/          PySide6-Oberfläche
+  system/      Tray, Hotkey, Autostart (plattformabhängig)
+tests/         pytest, fast ausschließlich gegen domain/
+```
+
+### Die eine Regel, die alles trägt
+
+**`domain/` importiert weder Qt noch `sqlite3` noch `platformdirs`.**
+
+Die Domäne bekommt Listen von Datenklassen und einfache Konfigurationsobjekte
+übergeben — nie eine Datenbankverbindung. Dadurch läuft die gesamte Fachlogik
+(Sollzeit, Überstunden, Urlaub, Feiertage, Auswertungen, Exportzeilen) in
+Sekundenbruchteilen ohne Fenster und ohne Datenbank.
+
+Wer diese Grenze aufweicht, verliert die schnelle Testbarkeit. Wenn ein Test nach
+einer `QApplication` oder einer Datenbank verlangt, ist meistens die Schnittstelle
+falsch gezogen.
+
+Daraus folgt: **Erst die Domänenfunktion mit Test, dann die Oberfläche.** Die
+Oberfläche enthält möglichst keine Rechenlogik — nur Darstellung und Weiterreichen.
+
+## Konventionen
+
+- **Conventional Commits**, Typ-Präfix englisch, Text deutsch:
+  `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`
+- **Deutsche Bezeichner** für alles Fachliche (`Zeiteintrag`, `wochenarbeitszeit_min`),
+  englische nur, wo Qt sie vorgibt (`paintEvent`, `sizeHint`).
+- **Korrekte Umlaute** in allen Texten — ä, ö, ü, ß. Keine Umschreibungen.
+- Oberfläche und Fehlermeldungen auf Deutsch, im Tone sachlich und ohne Ausrufezeichen.
+- Kommentare erklären das **Warum**, nicht das Was. Besonders an den Stellen, die
+  unten unter „Fallstricke" stehen.
+- Neue Fachlogik braucht einen Test in `tests/`. Oberfläche wird nicht automatisch
+  getestet, sondern von Hand geprüft.
+
+## Fachliche Festlegungen
+
+Diese Entscheidungen sind bewusst getroffen und sollten nicht ohne Grund geändert werden:
+
+- **Zeiten sind Wanduhr-Minuten**, kein Zeitstempel. Eine Buchung „08:00–11:00" ist
+  eine Aussage über die Uhr, kein Zeitpunkt. Dadurch sind Zeitzonen und Sommerzeit
+  kein Thema, und ein Block über Mitternacht ergibt sich aus „Ende kleiner Start"
+  von selbst. Nur Protokollzeitstempel laufen in UTC.
+- **Urlaub rechnet in halben Tagen als Ganzzahl.** 0,5 ist binär nicht exakt; über
+  Jahre summiert driftet das sonst.
+- **Dauer ist denormalisiert** in `zeiterfassung.dauer_min` gespeichert, mit einem
+  SQL-CHECK gegen die Formel aus `domain/zeit.py`. Das macht Auswertungen zu einem
+  einfachen `SUM`, ohne dass beide Seiten auseinanderlaufen können.
+- **Über Mitternacht zählt zum Starttag.** Hält `GROUP BY datum` trivial korrekt.
+- **Die Wochenarbeitszeit führt, die Wochentage justieren.** Eine Abweichung wird
+  angezeigt, aber nicht blockiert.
+- **Krankheit und Freizeitausgleich verbrauchen keinen Urlaub**, senken aber das Soll.
+- **Das Überstundenkonto wird nicht gespeichert**, sondern aus Einträgen und
+  Anfangsbestand gerechnet — so kann es nicht in Widerspruch zu den Daten geraten.
+
+## Daten und Pfade
+
+Über `platformdirs`, mit `appauthor=False, roaming=True` (ohne diese beiden Angaben
+landen die Daten unter Windows in `%LOCALAPPDATA%\Zeiterfassung\Zeiterfassung`):
+
+| Plattform | Ordner |
+|---|---|
+| macOS | `~/Library/Application Support/Zeiterfassung/` |
+| Windows | `%APPDATA%\Zeiterfassung\` |
+| Linux | `~/.local/share/Zeiterfassung/` |
+
+Darin `zeiterfassung.db` und `backups/`. Der Datenordner ist umstellbar; der Pfad
+dazu steht in `config.json`, die **immer** im Standardordner bleibt — läge sie im
+umgestellten Ordner, wäre der Pfad nicht mehr auffindbar. Das ist der Anker.
+
+## Fallstricke
+
+**Migrationen laufen beim Start** (`services/datenbank.oeffne_datenbank`), und davor
+wird eine Sicherung angelegt. Eine neue Schemaänderung braucht einen Eintrag in
+`db/migrationen.MIGRATIONEN` mit neuer Nummer — niemals eine bestehende ändern.
+
+**Eine Datenbank aus einer neueren Programmversion wird abgelehnt.** Das ist Absicht:
+Weiterarbeiten würde Spalten überschreiben, die dieses Programm nicht kennt.
+
+**Sicherung immer über `Connection.backup()`**, niemals per Dateikopie — im WAL-Modus
+liegen Teile der Daten in der `-wal`-Datei. Beim Einspielen müssen `-wal` und `-shm`
+gelöscht werden, sonst mischt SQLite alte Transaktionen ein.
+
+**Der Hotkey-Listener läuft in einem eigenen Thread.** Von dort niemals direkt eine
+Qt-Methode aufrufen — immer `QMetaObject.invokeMethod(..., Qt.ConnectionType.QueuedConnection)`
+mit einem parameterlosen Slot.
+
+**`QApplication.setQuitOnLastWindowClosed(False)`** ist gesetzt: Das Schließen des
+Fensters legt es in den Tray. Beendet wird über `Hauptfenster.beenden()`.
+
+**Der Zeichenstil ist Fusion, nicht die native macOS-Darstellung.** macOS zeichnet
+die Reiterleiste im Erscheinungsbild des Systems und ignoriert dabei das Stylesheet;
+im erzwungenen hellen Modus blieb ein dunkler Balken mit dunkler Schrift stehen.
+
+**Keine festen Farben, wo Text betroffen ist.** Alles, was gelesen werden muss, kommt
+aus der Palette oder aus `ui/styling.py` (`rasterfarbe`, `gedaempfte_farbe`), damit
+heller und dunkler Modus beide funktionieren.
+
+**Unter Linux mit Wayland ist kein globaler Hotkey möglich** (pynput ist X11-only und
+wird dort still ignoriert). Das wird erkannt und ehrlich gemeldet, statt einen Hotkey
+vorzugaukeln, der nicht auslöst.
+
+**Auf macOS braucht der Hotkey die Bedienungshilfen-Freigabe.** Ohne sie wirft macOS
+keinen Fehler — der Listener empfängt einfach nichts. Deshalb wird
+`AXIsProcessTrusted()` abgefragt.

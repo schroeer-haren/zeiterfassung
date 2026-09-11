@@ -8,13 +8,18 @@ damit echte Zahlen auch in der Datei Zahlen bleiben und nicht als Text enden.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterable, Sequence
+from datetime import date
 from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+
+from zeiterfassung.domain.fehler import ValidierungsFehler
+from zeiterfassung.pfade import datenbank_pfad
 
 #: Schmaler wird keine Spalte — sonst verschwindet die Kopfzeile.
 MINDEST_SPALTENBREITE = 10
@@ -85,3 +90,68 @@ def schreibe_excel(pfad: str | Path, blaetter: dict[str, list[list]]) -> Path:
 
     mappe.save(ziel)
     return ziel
+
+
+def exportiere_zeitraum(
+    ziel: str | Path,
+    von: date,
+    bis: date,
+    *,
+    conn: sqlite3.Connection | None = None,
+) -> Path:
+    """Exportiert einen Zeitraum als Excel-Datei und gibt den Pfad zurück.
+
+    Ohne ``conn`` wird die Datenbank selbst geöffnet — diesen Weg nimmt die
+    Kommandozeile, die keine laufende Verbindung hat.
+
+    Die Auswertung erfolgt über dieselben Funktionen, die auch die Statistikseite
+    benutzt. Dadurch zeigt der Export genau das, was auf dem Bildschirm steht.
+    """
+    from zeiterfassung.db import repo_abwesenheiten, repo_eintraege, repo_projekte
+    from zeiterfassung.domain.auswertung import tageswerte
+    from zeiterfassung.domain.export_zeilen import blaetter
+    from zeiterfassung.services import einstellungen
+
+    if von > bis:
+        raise ValidierungsFehler(
+            "Das Startdatum liegt nach dem Enddatum — der Zeitraum ist leer."
+        )
+
+    eigene_verbindung = conn is None
+    if conn is None:
+        conn = sqlite3.connect(datenbank_pfad())
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+
+    try:
+        arbeitszeit = einstellungen.lade_arbeitszeit(conn)
+        from zeiterfassung.domain.feiertage import DeutschlandFeiertage
+
+        feiertage = DeutschlandFeiertage(arbeitszeit.bundesland)
+
+        eintraege = repo_eintraege.fuer_zeitraum(conn, von, bis)
+        projekte = repo_projekte.alle(conn)
+        abwesenheiten = repo_abwesenheiten.fuer_zeitraum(conn, von, bis)
+
+        werte = tageswerte(
+            eintraege,
+            arbeitszeit,
+            von,
+            bis,
+            feiertage=feiertage,
+            abwesenheiten=abwesenheiten,
+        )
+
+        inhalt = blaetter(
+            eintraege=eintraege,
+            projekte=projekte,
+            abwesenheiten=abwesenheiten,
+            tageswerte=werte,
+            von=von,
+            bis=bis,
+        )
+    finally:
+        if eigene_verbindung:
+            conn.close()
+
+    return schreibe_excel(ziel, inhalt)
