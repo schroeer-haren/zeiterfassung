@@ -158,8 +158,10 @@ class TestDoppelklick:
         geoeffnet: list[date] = []
 
         class ZaehlDialog:
-            def __init__(self, kontext, *, datum=None, eintrag=None, vorschlag=None, parent=None):
+            def __init__(self, kontext, *, datum=None, eintrag=None, vorschlag=None,
+                         fokus=None, parent=None):
                 geoeffnet.append(datum)
+                self.fokus = fokus
 
             def exec(self) -> int:
                 return 0
@@ -200,3 +202,52 @@ class TestDoppelklick:
         assert geoeffnete_dialoge[0] == block.datum, (
             "der Dialog gehört zum angeklickten Tag"
         )
+
+
+class TestFokusAusDerSpalte:
+    """Auch hier bestimmt die angeklickte Spalte, wo der Fokus landet."""
+
+    @pytest.fixture
+    def geoeffnete_dialoge(self, monkeypatch):
+        from zeiterfassung.ui import woche_ansicht as modul
+
+        geoeffnet: list = []
+
+        class ZaehlDialog:
+            def __init__(self, kontext, *, datum=None, eintrag=None, vorschlag=None,
+                         fokus=None, parent=None):
+                self.fokus = fokus
+                geoeffnet.append(self)
+
+            def exec(self) -> int:
+                return 0
+
+        monkeypatch.setattr(modul, "EintragDialog", ZaehlDialog)
+        return geoeffnet
+
+    def test_eine_notizspalte_fokussiert_das_notizfeld(
+        self, kontext, ansicht, geoeffnete_dialoge
+    ):
+        from PySide6.QtWidgets import QApplication
+
+        _fuelle_woche(kontext)
+        ansicht.aktualisieren()
+        QApplication.processEvents()
+
+        block = ansicht.bloecke[0]
+        spalte = 4  # Notiz
+        ansicht._doppelklick(block, block.tabelle.item(0, spalte))
+
+        assert geoeffnete_dialoge[-1].fokus == "feld_notiz"
+
+    def test_ohne_element_bleibt_es_beim_bisherigen(self, kontext, ansicht, geoeffnete_dialoge):
+        """Der Weg über den Kalenderknopf hat keine Spalte."""
+        from PySide6.QtWidgets import QApplication
+
+        _fuelle_woche(kontext)
+        ansicht.aktualisieren()
+        QApplication.processEvents()
+
+        ansicht._doppelklick(ansicht.bloecke[0])
+
+        assert geoeffnete_dialoge[-1].fokus is None

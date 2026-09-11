@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -22,11 +23,27 @@ from PySide6.QtWidgets import (
 from zeiterfassung.db import repo_eintraege, repo_projekte
 from zeiterfassung.domain.fehler import ValidierungsFehler
 from zeiterfassung.domain.modelle import Zeiteintrag
-from zeiterfassung.domain.zeit import dauer_minuten, formatiere_dauer
+from zeiterfassung.domain.zeit import (
+    dauer_minuten,
+    formatiere_dauer,
+    formatiere_uhrzeit,
+)
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.lokalisierung import formatiere_datum
 from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.zeit_eingabe import ZeitEingabe
+
+
+#: Welches Feld den Fokus bekommt, wenn der Dialog aus dieser Spalte der Tabelle
+#: heraus geöffnet wurde. Wer in die Notizspalte doppelklickt, will die Notiz
+#: ändern — nicht sich erst durchtabben. Spalten ohne eigenes Feld (Farbe, Dauer)
+#: stehen nicht darin.
+FELD_JE_SPALTE = {
+    0: "feld_von",
+    1: "feld_bis",
+    3: "feld_projekt",
+    4: "feld_notiz",
+}
 
 
 class EintragDialog(QDialog):
@@ -44,6 +61,7 @@ class EintragDialog(QDialog):
         datum: date,
         eintrag: Zeiteintrag | None = None,
         vorschlag: tuple[int, int] | None = None,
+        fokus: str | None = None,
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
@@ -53,12 +71,17 @@ class EintragDialog(QDialog):
         #: Vorbelegung für einen neuen Eintrag. Beim Bearbeiten ohne Wirkung —
         #: dort zählen die Werte des Eintrags.
         self._vorschlag = vorschlag
+        #: Name des Feldes, das den Fokus bekommen soll — oder ``None``.
+        self._fokus = fokus
+        #: Erst beim Speichern gesetzt; der Löschen-Knopf nutzt es nicht.
+        self.knopf_loeschen = None
 
         self.setWindowTitle("Eintrag bearbeiten" if eintrag else "Neuer Eintrag")
         self.setMinimumWidth(460)
         self._baue_oberflaeche()
         self._fuelle_werte()
         self._aktualisiere_dauer()
+        self._setze_fokus()
         mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
@@ -117,9 +140,66 @@ class EintragDialog(QDialog):
         knopfleiste.button(QDialogButtonBox.StandardButton.Cancel).setText("Abbrechen")
         knopfleiste.accepted.connect(self._pruefe_und_akzeptiere)
         knopfleiste.rejected.connect(self.reject)
-        layout.addWidget(knopfleiste)
 
-        self._knopfleiste = knopfleiste
+        self.knopfleiste = knopfleiste
+
+        # Löschen steht **links**, abgesetzt von Speichern und Abbrechen: Die
+        # beiden liegen nebeneinander, und ein dritter Knopf in dieser Reihe
+        # wäre der, den man versehentlich trifft. Angeboten wird er nur beim
+        # Bearbeiten — bei einem neuen Eintrag gäbe es nichts zu löschen.
+        knopfzeile = QHBoxLayout()
+        if self._eintrag is not None:
+            self.knopf_loeschen = QPushButton("Löschen")
+            self.knopf_loeschen.setToolTip("Diesen Eintrag entfernen")
+            # Am eigenen ``clicked`` und nicht an ``accepted`` der Box: Ein Knopf
+            # mit ``DestructiveRole`` löst dort nichts aus.
+            self.knopf_loeschen.clicked.connect(self._loesche)
+            knopfzeile.addWidget(self.knopf_loeschen)
+        knopfzeile.addStretch()
+        knopfzeile.addWidget(knopfleiste)
+        layout.addLayout(knopfzeile)
+
+    def _setze_fokus(self) -> None:
+        """Setzt den Fokus in das Feld, das zur angeklickten Spalte gehört.
+
+        Ohne Angabe geschieht nichts — dann entscheidet Qt, und der Dialog
+        beginnt wie bisher beim ersten Feld. Ein unbekannter Name wird
+        übergangen: Lieber kein Fokus als ein Absturz beim Öffnen.
+        """
+        if not self._fokus:
+            return
+        feld = getattr(self, self._fokus, None)
+        if feld is None:
+            return
+        feld.setFocus()
+        # Ein Textfeld wird dabei ausgewählt: Wer die Notiz ändern will, tippt
+        # meist etwas anderes, als schon dasteht.
+        if isinstance(feld, QLineEdit):
+            feld.selectAll()
+
+    def _loesche(self) -> None:
+        """Entfernt den Eintrag — nach Rückfrage.
+
+        Die Rückfrage steht hier genauso wie in der Tagesansicht: Gelöscht ist
+        gelöscht, und ein Eintrag kann Arbeitszeit über Stunden sein.
+        """
+        if self._eintrag is None or self._eintrag.id is None:
+            return
+
+        antwort = QMessageBox.question(
+            self,
+            "Eintrag löschen",
+            f"Eintrag von {formatiere_uhrzeit(self._eintrag.start_min)} bis "
+            f"{formatiere_uhrzeit(self._eintrag.ende_min)} wirklich löschen?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if antwort != QMessageBox.StandardButton.Yes:
+            return
+
+        repo_eintraege.loeschen(self.kontext.conn, self._eintrag.id)
+        self.kontext.bus.eintraege_geaendert.emit()
+        self.kontext.bus.status_meldung.emit("Eintrag gelöscht", 4000)
+        self.accept()
 
     def _fuelle_werte(self) -> None:
         self._fuelle_projekte()

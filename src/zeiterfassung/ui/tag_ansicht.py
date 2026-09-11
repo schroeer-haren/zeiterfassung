@@ -25,7 +25,7 @@ from zeiterfassung.db import repo_abwesenheiten, repo_eintraege, repo_projekte
 from zeiterfassung.domain.modelle import Abwesenheit, Zeiteintrag
 from zeiterfassung.domain.zeit import formatiere_dauer, formatiere_uhrzeit
 from zeiterfassung.services.kontext import Kontext
-from zeiterfassung.ui.dialog_eintrag import EintragDialog
+from zeiterfassung.ui.dialog_eintrag import FELD_JE_SPALTE, EintragDialog
 from zeiterfassung.ui.lokalisierung import formatiere_datum
 from zeiterfassung.ui.styling import (
     FARBE_FEIERTAG,
@@ -508,11 +508,32 @@ class TagAnsicht(QWidget):
         dialog.exec()
         self.aktualisieren()
 
-    def bearbeite_eintrag(self) -> None:
+    def bearbeite_eintrag(self, element=None) -> None:
+        """Öffnet den markierten Eintrag — im Feld der angeklickten Spalte.
+
+        ``element`` kommt vom Signal ``itemActivated`` und trägt die Spalte, in
+        der doppelgeklickt wurde. Wer in die Notizspalte doppelklickt, landet
+        damit im Notizfeld, statt sich erst durchzutabben.
+
+        Der Knopf „Bearbeiten" und die Aktion im Menü übergeben nichts; die
+        Menüaktion schickt beim Auslösen ein ``False`` mit. Das ist kein
+        Tabelleneintrag und wird deshalb übergangen.
+        """
         eintrag = self._gewaehlter_eintrag()
         if eintrag is None:
             return
-        dialog = EintragDialog(self.kontext, datum=eintrag.datum, eintrag=eintrag, parent=self)
+
+        fokus = None
+        if isinstance(element, QTableWidgetItem):
+            fokus = FELD_JE_SPALTE.get(element.column())
+
+        dialog = EintragDialog(
+            self.kontext,
+            datum=eintrag.datum,
+            eintrag=eintrag,
+            fokus=fokus,
+            parent=self,
+        )
         dialog.exec()
         self.aktualisieren()
 

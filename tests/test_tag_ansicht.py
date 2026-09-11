@@ -143,6 +143,7 @@ def dialoge(monkeypatch):
         def __init__(self, kontext, **werte):
             self.kontext = kontext
             self.eintrag = werte.get("eintrag")
+            self.fokus = werte.get("fokus")
             geoeffnet.append(self)
 
         def exec(self):
@@ -478,3 +479,64 @@ class TestFeiertagsstreifen:
         name = self._feiertag(kontext, tag)
         assert name
         assert name not in ansicht.anzeige_summe.text()
+
+
+class TestFokusAusDerSpalte:
+    """Ein Doppelklick in eine Spalte öffnet den Dialog im passenden Feld.
+
+    Gemeldet war: „Wenn ich einen Doppelklick in der Notizspalte mache und ein
+    Eintrag sich öffnet, soll der Fokus in das entsprechende Feld gesetzt
+    werden." Vorher begann jeder Dialog beim Datum.
+    """
+
+    @pytest.fixture
+    def gefuellt(self, kontext, ansicht, dialoge):
+        """Drei Einträge am angezeigten Tag — und die Tabelle zeigt sie auch.
+
+        Ohne ``aktualisieren()`` bliebe sie leer: Die Einträge entstehen nach
+        dem Aufbau der Ansicht.
+        """
+        schluessel = _eintraege(kontext, ansicht.aktueller_tag())
+        ansicht.aktualisieren()
+        return schluessel, dialoge
+
+    @pytest.mark.parametrize(
+        ("spalte", "erwartet"),
+        [
+            (0, "feld_von"),
+            (1, "feld_bis"),
+            (3, "feld_projekt"),
+            (4, "feld_notiz"),
+        ],
+    )
+    def test_die_spalte_bestimmt_das_feld(
+        self, kontext, ansicht, gefuellt, spalte, erwartet
+    ):
+        _, dialoge = gefuellt
+        ansicht.tabelle.setCurrentCell(1, spalte)
+
+        ansicht.bearbeite_eintrag(ansicht.tabelle.item(1, spalte))
+
+        assert dialoge[-1].fokus == erwartet
+
+    def test_eine_spalte_ohne_feld_bestimmt_nichts(self, kontext, ansicht, gefuellt):
+        """Die Dauer-Spalte hat kein Eingabefeld — dann entscheidet Qt."""
+        _, dialoge = gefuellt
+        ansicht.tabelle.setCurrentCell(1, 2)
+
+        ansicht.bearbeite_eintrag(ansicht.tabelle.item(1, 2))
+
+        assert dialoge[-1].fokus is None
+
+    def test_ohne_spalte_bleibt_es_beim_bisherigen(self, kontext, ansicht, gefuellt):
+        """Der Knopf „Bearbeiten" hat keine Spalte — er übergibt nichts.
+
+        Auch die Aktion im Menü ruft diese Stelle auf, und ``triggered`` schickt
+        dort ein ``False`` mit. Das ist kein Tabelleneintrag und darf nicht als
+        Spaltenangabe gelesen werden.
+        """
+        _, dialoge = gefuellt
+
+        ansicht.bearbeite_eintrag()
+
+        assert dialoge[-1].fokus is None

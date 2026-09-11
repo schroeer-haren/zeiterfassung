@@ -21,7 +21,7 @@ from zeiterfassung.domain.auswertung import WochenWert, tageswerte
 from zeiterfassung.domain.modelle import Abwesenheit, Projekt, TagesWert, Zeiteintrag
 from zeiterfassung.domain.zeit import formatiere_dauer, formatiere_uhrzeit
 from zeiterfassung.services.kontext import Kontext
-from zeiterfassung.ui.dialog_eintrag import EintragDialog
+from zeiterfassung.ui.dialog_eintrag import FELD_JE_SPALTE, EintragDialog
 from zeiterfassung.ui.lokalisierung import formatiere_datum
 from zeiterfassung.ui.styling import farbe_fuer_saldo, formatiere_saldo, gedaempfte_farbe_aktuell
 from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
@@ -290,7 +290,9 @@ class WochenAnsicht(QWidget):
             # auf macOS beide Signale nacheinander. Der erste Aufruf öffnet den
             # Dialog, der beim Speichern die Tabellen neu aufbaut — der zweite liefe
             # danach und öffnete einen zweiten Eintrag.
-            block.tabelle.itemActivated.connect(lambda *_, b=block: self._doppelklick(b))
+            block.tabelle.itemActivated.connect(
+                lambda element, b=block: self._doppelklick(b, element)
+            )
             layout.addWidget(block)
             self.bloecke.append(block)
         layout.addStretch()
@@ -419,19 +421,34 @@ class WochenAnsicht(QWidget):
         self._woche = _montag_von(date.today())
         self.aktualisieren()
 
-    def _doppelklick(self, block: _TagesBlock) -> None:
-        """Öffnet den Eintrag der Zeile — oder einen neuen für diesen Tag."""
+    def _doppelklick(self, block: _TagesBlock, element=None) -> None:
+        """Öffnet den Eintrag der Zeile — oder einen neuen für diesen Tag.
+
+        ``element`` kommt vom Signal ``itemActivated`` und trägt die Spalte, in
+        der doppelgeklickt wurde — wie in der Tagesansicht landet der Fokus
+        dadurch im passenden Feld.
+        """
         if block.datum is None:
             return
+
+        fokus = None
+        if isinstance(element, QTableWidgetItem):
+            fokus = FELD_JE_SPALTE.get(element.column())
 
         kennung = block.eintrag_id()
         eintrag = repo_eintraege.nach_id(self.kontext.conn, kennung) if kennung else None
 
         if eintrag is None:
-            dialog = EintragDialog(self.kontext, datum=block.datum, parent=self)
+            dialog = EintragDialog(
+                self.kontext, datum=block.datum, fokus=fokus, parent=self
+            )
         else:
             dialog = EintragDialog(
-                self.kontext, datum=eintrag.datum, eintrag=eintrag, parent=self
+                self.kontext,
+                datum=eintrag.datum,
+                eintrag=eintrag,
+                fokus=fokus,
+                parent=self,
             )
         dialog.exec()
         self.kontext.bus.eintraege_geaendert.emit()
