@@ -151,6 +151,148 @@ def erzeuge_ico(bild, ziel: Path) -> bool:
     return True
 
 
+def _mit_kontur(form, fuellung: str, kontur: str, breite: int = 2):
+    """Gibt einer Form eine einfarbige Füllung mit andersfarbiger Kontur.
+
+    **Warum das der robusteste Weg ist:** Die Menüleiste von macOS folgt seit
+    Big Sur dem Hintergrundbild, nicht dem hellen oder dunklen Erscheinungsbild der
+    Anwendung. Ein Symbol, das nur schwarz oder nur weiß ist, liegt deshalb je nach
+    Schreibtischhintergrund falsch. Eine Form mit eigener Kontur trägt ihren
+    Kontrast selbst mit sich und ist auf jedem Grund zu erkennen.
+
+    Die Schablone von macOS (``setIsMask``) wäre der systemgerechte Weg, erwies sich
+    hier aber als unbrauchbar: Sie stellte die Form als deckende Fläche dar.
+    """
+    from PySide6.QtGui import QColor, QImage
+
+    breite_px, hoehe = form.width(), form.height()
+    ergebnis = QImage(breite_px, hoehe, QImage.Format.Format_ARGB32)
+    ergebnis.fill(QColor(0, 0, 0, 0))
+
+    def ist_form(x: int, y: int) -> bool:
+        if not (0 <= x < breite_px and 0 <= y < hoehe):
+            return False
+        return form.pixelColor(x, y).alpha() > 128
+
+    # Erst die Kontur: alles im Umkreis der Form.
+    konturfarbe = QColor(kontur)
+    for y in range(hoehe):
+        for x in range(breite_px):
+            if ist_form(x, y):
+                continue
+            if any(
+                ist_form(nx, ny)
+                for nx in range(x - breite, x + breite + 1)
+                for ny in range(y - breite, y + breite + 1)
+            ):
+                ergebnis.setPixelColor(x, y, konturfarbe)
+
+    # Dann die Füllung darüber.
+    fuellungsfarbe = QColor(fuellung)
+    for y in range(hoehe):
+        for x in range(breite_px):
+            if ist_form(x, y):
+                ergebnis.setPixelColor(x, y, fuellungsfarbe)
+
+    return ergebnis
+
+
+def _auf_leinwand(bild, kante: int):
+    """Setzt ein Bild mittig auf eine quadratische Fläche der gewünschten Größe."""
+    from PySide6.QtGui import QColor, QImage
+
+    leinwand = QImage(kante, kante, QImage.Format.Format_ARGB32)
+    leinwand.fill(QColor(0, 0, 0, 0))
+    versatz = (kante - bild.width()) // 2
+    for y in range(bild.height()):
+        for x in range(bild.width()):
+            ziel_x, ziel_y = x + versatz, y + versatz
+            if 0 <= ziel_x < kante and 0 <= ziel_y < kante:
+                leinwand.setPixelColor(ziel_x, ziel_y, bild.pixelColor(x, y))
+    return leinwand
+
+
+def _faerbe(bild, farbe: str):
+    """Gibt allen deckenden Bildpunkten eine einheitliche Farbe."""
+    from PySide6.QtGui import QColor, QImage
+
+    ziel = QColor(farbe)
+    ergebnis = QImage(bild.width(), bild.height(), QImage.Format.Format_ARGB32)
+    ergebnis.fill(QColor(0, 0, 0, 0))
+    for y in range(bild.height()):
+        for x in range(bild.width()):
+            if bild.pixelColor(x, y).alpha() > 128:
+                ergebnis.setPixelColor(x, y, QColor(ziel.red(), ziel.green(), ziel.blue(), 255))
+    return ergebnis
+
+
+def _binaer(bild, schwelle: int = 110):
+    """Setzt den Alphakanal auf ganz durchsichtig oder ganz deckend.
+
+    Weiche Ränder entstehen beim Verkleinern und lassen die Form verschwimmen — in
+    Menüleistengröße ist davon nichts mehr zu erkennen. **Die Farbe bleibt dabei
+    erhalten**; nur die Deckkraft wird zweistufig.
+    """
+    from PySide6.QtGui import QColor, QImage
+
+    ergebnis = QImage(bild.width(), bild.height(), QImage.Format.Format_ARGB32)
+    ergebnis.fill(QColor(0, 0, 0, 0))
+
+    for y in range(bild.height()):
+        for x in range(bild.width()):
+            farbe = bild.pixelColor(x, y)
+            if farbe.alpha() >= schwelle:
+                ergebnis.setPixelColor(
+                    x, y, QColor(farbe.red(), farbe.green(), farbe.blue(), 255)
+                )
+    return ergebnis
+
+
+def _verstaerke(bild, runden: int = 1, schwelle: int = 110):
+    """Macht eine dünne Form kräftiger und entfernt weiche Ränder.
+
+    Beim Verkleinern auf Menüleistengröße wird ein dünner Ring weichgezeichnet: Bei
+    18 Punkten bleibt von der Kontur kaum noch etwas voll Deckendes übrig, und das
+    Symbol wirkt wie ein verschwommener Fleck statt wie eine Stoppuhr.
+
+    Zwei Schritte helfen: Die Form wird um ``runden`` Bildpunkte verbreitert, und
+    anschließend wird der Alphakanal auf einen Schwellwert gelegt — halbdurchsichtige
+    Ränder verschwinden, die Kontur steht wieder klar.
+    """
+    from PySide6.QtGui import QColor, QImage
+
+    breite, hoehe = bild.width(), bild.height()
+
+    def ist_form(x: int, y: int) -> bool:
+        if not (0 <= x < breite and 0 <= y < hoehe):
+            return False
+        return bild.pixelColor(x, y).alpha() >= schwelle
+
+    # Verdicken: Ein Bildpunkt gehört zur Form, wenn ein Nachbar dazugehört.
+    verdickt = [[ist_form(x, y) for x in range(breite)] for y in range(hoehe)]
+    for _ in range(runden):
+        neu = [zeile[:] for zeile in verdickt]
+        for y in range(hoehe):
+            for x in range(breite):
+                if verdickt[y][x]:
+                    continue
+                if any(
+                    verdickt[ny][nx]
+                    for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+                    if 0 <= nx < breite and 0 <= ny < hoehe
+                ):
+                    neu[y][x] = True
+        verdickt = neu
+
+    ergebnis = QImage(breite, hoehe, QImage.Format.Format_ARGB32)
+    ergebnis.fill(QColor(0, 0, 0, 0))
+    for y in range(hoehe):
+        for x in range(breite):
+            if verdickt[y][x]:
+                ergebnis.setPixelColor(x, y, QColor(0, 0, 0, 255))
+    return ergebnis
+
+
 def _schneide_zu(bild):
     """Entfernt durchsichtige Ränder.
 
@@ -174,23 +316,17 @@ def _schneide_zu(bild):
     if rechts < links or unten < oben:
         return bild
 
-    # Quadratisch zuschneiden, damit die Form beim Rastern nicht verzerrt wird.
+    # Genau auf die Form zuschneiden, nicht auf ein Quadrat: Ein quadratischer
+    # Zuschnitt ließe rechts und links Leerraum stehen, und das Symbol rückte in
+    # der Menüleiste auffällig weit von seinen Nachbarn ab.
     breite = rechts - links + 1
     hoehe = unten - oben + 1
-    kante = max(breite, hoehe)
-    mitte_x = (links + rechts) // 2
-    mitte_y = (oben + unten) // 2
 
-    ausschnitt = QImage(kante, kante, QImage.Format.Format_ARGB32)
+    ausschnitt = QImage(breite, hoehe, QImage.Format.Format_ARGB32)
     ausschnitt.fill(0)
-    for y in range(kante):
-        quelle_y = mitte_y - kante // 2 + y
-        if not 0 <= quelle_y < bild.height():
-            continue
-        for x in range(kante):
-            quelle_x = mitte_x - kante // 2 + x
-            if 0 <= quelle_x < bild.width():
-                ausschnitt.setPixelColor(x, y, bild.pixelColor(quelle_x, quelle_y))
+    for y in range(hoehe):
+        for x in range(breite):
+            ausschnitt.setPixelColor(x, y, bild.pixelColor(links + x, oben + y))
     return ausschnitt
 
 
@@ -292,9 +428,43 @@ def erzeuge_silhouette(bild, ziel: Path) -> Path:
     # macOS erkennt daran, dass es sich um eine Schablone handelt und nicht um ein
     # farbiges Bild. Ohne ihn bliebe das Symbol immer schwarz und wäre im dunklen
     # Erscheinungsbild nicht zu erkennen.
-    _rastere(ergebnis, 18).save(str(ziel / "trayTemplate.png"), "PNG")
-    _rastere(ergebnis, 36).save(str(ziel / "trayTemplate@2x.png"), "PNG")
-    _rastere(ergebnis, 54).save(str(ziel / "trayTemplate@3x.png"), "PNG")
+    #
+    # Jede Größe wird einzeln aufgebaut: erst hart rastern, dann die Kontur setzen.
+    #
+    # Die Kontur macht die Form auf hellem wie dunklem Grund sichtbar — nötig, weil
+    # die Menüleiste von macOS dem Hintergrundbild folgt und nicht dem
+    # Erscheinungsbild der Anwendung. Sie wird **nach** dem Verkleinern gesetzt und
+    # wächst mit der Größe mit; vorher gerastert wäre sie in der kleinsten Fassung
+    # ein Pixel breit und in der größten kaum noch zu sehen.
+    #
+    # Das harte Rastern wiederum verhindert weiche Ränder: In 18 Punkten würde der
+    # dünne Ring sonst zu einem Fleck zerfließen.
+    from PySide6.QtCore import Qt
+
+    for kante in (18, 22, 36, 44, 66):
+        # Auf die Höhe skalieren und das Seitenverhältnis wahren: Die Form füllt
+        # dann die Höhe der Leiste aus, statt in einem quadratischen Bild zu
+        # schweben.
+        gerastert = _binaer(
+            ergebnis.scaledToHeight(kante, Qt.TransformationMode.SmoothTransformation)
+        )
+        # Nach dem Verkleinern bleiben am Rand nur halbdurchsichtige Bildpunkte
+        # übrig, die das harte Rastern verwirft. Ohne einen zweiten Zuschnitt
+        # schrumpft die Form dadurch sichtbar — und das Symbol rückt in der Leiste
+        # von seinen Nachbarn ab.
+        gerastert = _schneide_zu(gerastert)
+        # Zwei Fassungen derselben Form: schwarz für helle Menüleisten, weiß für
+        # dunkle. Die Form nutzt die volle Höhe — eine Kontur gibt es nicht, also
+        # braucht sie auch keinen Rand.
+        #
+        # Welche gilt, entscheidet der Modus des **Systems** und nicht der der
+        # Anwendung: Die Menüleiste richtet sich nach dem Betriebssystem, und
+        # deshalb müssen die Symbole dort mit den übrigen der Leiste
+        # übereinstimmen. Siehe ui/symbole.tray_symbol.
+        _faerbe(gerastert, "#000000").save(str(ziel / f"tray_hell_{kante}.png"), "PNG")
+        _faerbe(gerastert, "#FFFFFF").save(str(ziel / f"tray_dunkel_{kante}.png"), "PNG")
+
+    return ziel / "tray.png"
 
     # -- Windows und Linux: helle Fassung ------------------------------------
     #

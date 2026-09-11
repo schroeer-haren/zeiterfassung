@@ -34,62 +34,31 @@ def app_symbol() -> QIcon:
     return symbol
 
 
-#: Größen der hellen Fassung für Windows und Linux.
-TRAY_GROESSEN = (16, 22, 24, 32, 44, 48, 64)
+#: Größen, in denen die Menüleisten-Fassungen vorliegen.
+TRAY_GROESSEN = (18, 22, 36, 44, 66)
 
 
 def tray_symbol() -> QIcon:
-    """Das Symbol für Menüleiste bzw. Infobereich.
+    """Das Symbol für Menüleiste bzw. Infobereich: die weiße Stoppuhr.
 
-    **Auf macOS** wird eine Schablone geladen: eine schwarz-weiße Form mit
-    Alphakanal, die das System selbst einfärbt — schwarz im hellen Erscheinungsbild,
-    weiß im dunklen. Der Dateiname endet deshalb auf ``Template``; das ist die
-    Vereinbarung, an der macOS eine Schablone erkennt. Ohne sie bliebe das Symbol
-    immer schwarz und wäre im dunklen Erscheinungsbild nicht zu sehen. Qt zieht die
-    ``@2x``- und ``@3x``-Fassungen für Bildschirme hoher Dichte von selbst heran.
+    Immer weiß — die Menüleiste ist dunkel genug, dass eine weiße Form überall
+    erkennbar ist, und sie stimmt damit mit den übrigen Symbolen dort überein.
 
-    **Auf Windows und Linux** gibt es keine Schablonen. Dort ist der Infobereich
-    meist dunkel, weshalb die helle Fassung derselben Form geladen wird.
-
-    Die Form stammt aus dem Anwendungslogo und wird von
-    ``werkzeuge/erzeuge_icons.py`` abgeleitet.
+    **Warum keine Schablone (``setIsMask``):** Das wäre der systemgerechte Weg für
+    macOS — das System färbt die Form dann selbst ein. Hier erwies er sich als
+    unbrauchbar: Das Symbol erschien als deckende Fläche statt als Form.
     """
-    import sys
+    symbol = QIcon()
+    for kante in TRAY_GROESSEN:
+        datei = RESSOURCEN / f"tray_dunkel_{kante}.png"
+        if datei.exists():
+            symbol.addFile(str(datei))
 
-    if sys.platform == "darwin":
-        symbol = _lade_template()
-        if not symbol.isNull():
-            return symbol
-    else:
-        symbol = _lade_hell()
-        if not symbol.isNull():
-            return symbol
+    if not symbol.isNull():
+        return symbol
 
     # Ohne die abgeleitete Fassung: das Anwendungssymbol — besser als gar keines.
     return app_symbol()
-
-
-def _lade_template() -> QIcon:
-    """Die Schablone für die macOS-Menüleiste."""
-    basis = RESSOURCEN / "trayTemplate.png"
-    if not basis.exists():
-        return QIcon()
-
-    symbol = QIcon(str(basis))
-    # Zusätzlich kennzeichnen: Dann behandelt Qt das Bild auch dann als Schablone,
-    # wenn die Datei einmal anders heißt.
-    symbol.setIsMask(True)
-    return symbol
-
-
-def _lade_hell() -> QIcon:
-    """Die helle Fassung für den Infobereich unter Windows und Linux."""
-    symbol = QIcon()
-    for kante in TRAY_GROESSEN:
-        datei = RESSOURCEN / f"tray_hell_{kante}.png"
-        if datei.exists():
-            symbol.addFile(str(datei))
-    return symbol
 
 
 def _ersatzsymbol() -> QIcon:

@@ -206,28 +206,18 @@ class TraySymbol(QObject):
     # -- Symbol ---------------------------------------------------------------
 
     def _lade_symbol(self) -> QIcon:
-        """Das Symbol der Menüleiste, notfalls ein gezeichnetes Ersatzbild."""
-        symbol = QIcon()
-        for datei in SYMBOLKANDIDATEN:
-            if not datei.exists():
-                continue
-            symbol = QIcon(str(datei))
-            if not symbol.isNull():
-                break
+        """Das Symbol der Menüleiste, notfalls ein gezeichnetes Ersatzbild.
 
+        Die Auswahl steckt in :func:`zeiterfassung.ui.symbole.tray_symbol`: Sie
+        wählt die Farbfassung passend zum Erscheinungsbild und zieht die
+        Auflösungen für Bildschirme hoher Dichte heran.
+        """
+        from zeiterfassung.ui.symbole import tray_symbol
+
+        symbol = tray_symbol()
         if symbol.isNull():
-            _LOG.warning(
-                "Keine der Symboldateien %s ließ sich laden — es wird eines gezeichnet.",
-                ", ".join(str(datei) for datei in SYMBOLKANDIDATEN),
-            )
+            _LOG.warning("Kein Menüleistensymbol ladbar — es wird eines gezeichnet.")
             return _ersatzsymbol()
-
-        if sys.platform == "darwin":
-            # Als Schablone behandeln: macOS färbt das Bild dann passend zum
-            # hellen oder dunklen Erscheinungsbild ein. Ohne das bliebe es im
-            # dunklen Modus ein schwarzer Fleck auf schwarzem Grund — oder ein
-            # farbiger Fremdkörper in der Menüleiste.
-            symbol.setIsMask(True)
         return symbol
 
 
