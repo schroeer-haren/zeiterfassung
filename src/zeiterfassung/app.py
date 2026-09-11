@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QLockFile, QStandardPaths
+from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from zeiterfassung import __version__
@@ -15,6 +15,8 @@ from zeiterfassung.pfade import datenbank_pfad, stelle_sicher
 from zeiterfassung.services import einstellungen
 from zeiterfassung.services.datenbank import oeffne_datenbank
 from zeiterfassung.services.kontext import Kontext
+from zeiterfassung.system.hotkey import HotkeyDienst
+from zeiterfassung.system.tray import TraySymbol
 from zeiterfassung.ui.hauptfenster import Hauptfenster
 from zeiterfassung.ui.lokalisierung import installiere_deutsche_uebersetzung
 from zeiterfassung.ui.styling import benutze_fusion_style, wende_darstellung_an
@@ -105,9 +107,26 @@ def main() -> int:
     fenster = Hauptfenster(kontext, log_pfad=log_pfad, systempalette=systempalette)
     fenster.show()
 
-    app.aboutToQuit.connect(kontext.schliessen)
+    # Die Dienste werden am Leben gehalten: Ohne diese Verweise räumt Python sie
+    # gleich wieder ab, und Tray-Symbol wie Hotkey verschwänden sofort.
+    tray = TraySymbol(kontext.bus, fenster)
+    tray.zeigen()
 
-    return app.exec()
+    hotkey = HotkeyDienst(kontext.bus)
+
+    def setze_hotkey(sequenz: str) -> None:
+        """Setzt das Kürzel und meldet das Ergebnis an die Einstellungsseite."""
+        status = hotkey.setze(sequenz)
+        kontext.bus.hotkey_status_geaendert.emit(status.grund, status.meldung)
+
+    # Erst nach dem Aufbau der Oberfläche registrieren: Ein hängender
+    # Tastatur-Listener darf den Start nicht verzögern.
+    QTimer.singleShot(0, lambda: setze_hotkey(einstellungen.lade_globalen_hotkey(kontext.conn)))
+    kontext.bus.globaler_hotkey_geaendert.connect(setze_hotkey)
+
+    app.aboutToQuit.connect(hotkey.beenden)
+    app.aboutToQuit.connect(tray.beenden)
+    app.aboutToQuit.connect(kontext.schliessen)
 
 
 if __name__ == "__main__":

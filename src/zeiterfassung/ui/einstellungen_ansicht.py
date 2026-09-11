@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QKeySequenceEdit,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -49,6 +53,7 @@ class EinstellungenAnsicht(QWidget):
         layout.addWidget(self._gruppe_arbeitszeit())
         layout.addWidget(self._gruppe_urlaub())
         layout.addWidget(self._gruppe_feiertage())
+        layout.addWidget(self._gruppe_betrieb())
         layout.addWidget(self._gruppe_sicherung())
         layout.addStretch()
 
@@ -123,18 +128,21 @@ class EinstellungenAnsicht(QWidget):
         gruppe = QGroupBox("Urlaub und Überstunden")
         formular = QFormLayout(gruppe)
 
-        self.feld_urlaubsanspruch = DauerEingabe(0)
+        # Urlaub wird in **Tagen** angegeben, nicht in Stunden: Niemand sagt
+        # „ich habe 240 Stunden Urlaub“. Halbe Tage sind über die Schrittweite
+        # von 0,5 möglich.
+        self.feld_urlaubsanspruch = _tage_feld()
         formular.addRow("Urlaubsanspruch im Jahr", self.feld_urlaubsanspruch)
 
-        self.feld_uebertrag = DauerEingabe(0)
+        self.feld_uebertrag = _tage_feld()
         formular.addRow("Übertrag aus dem Vorjahr", self.feld_uebertrag)
 
         self.feld_ueberstunden_start = DauerEingabe(0)
         formular.addRow("Überstunden zu Jahresbeginn", self.feld_ueberstunden_start)
 
         hinweis = QLabel(
-            "Die Angaben gelten für die Dauer in Stunden. Ein halber Urlaubstag wird "
-            "beim Erfassen der Abwesenheit angegeben, nicht hier."
+            "Der Urlaub wird in Tagen geführt, halbe Tage sind möglich. "
+            "Die Überstunden zu Jahresbeginn sind dagegen eine Zeitangabe."
         )
         hinweis.setWordWrap(True)
         hinweis.setEnabled(False)
@@ -158,6 +166,54 @@ class EinstellungenAnsicht(QWidget):
         hinweis.setWordWrap(True)
         hinweis.setEnabled(False)
         formular.addRow("", hinweis)
+
+        return gruppe
+
+    def _gruppe_betrieb(self) -> QGroupBox:
+        """Alles, was mit dem Betriebssystem zu tun hat."""
+        gruppe = QGroupBox("Betrieb")
+        formular = QFormLayout(gruppe)
+
+        hotkey_zeile = QHBoxLayout()
+        self.feld_hotkey = QKeySequenceEdit()
+        self.feld_hotkey.setClearButtonEnabled(True)
+        self.feld_hotkey.setToolTip(
+            "Systemweit gültig: holt die Zeiterfassung nach vorn und zeigt den "
+            "heutigen Tag. Leer lassen, wenn kein globales Kürzel gewünscht ist."
+        )
+        hotkey_zeile.addWidget(self.feld_hotkey)
+
+        knopf_hotkey = QPushButton("Übernehmen")
+        knopf_hotkey.clicked.connect(self._uebernehme_hotkey)
+        hotkey_zeile.addWidget(knopf_hotkey)
+        hotkey_zeile.addStretch()
+
+        behaelter = QWidget()
+        behaelter.setLayout(hotkey_zeile)
+        formular.addRow("Globales Tastenkürzel", behaelter)
+
+        self.anzeige_hotkey = QLabel()
+        self.anzeige_hotkey.setWordWrap(True)
+        self.anzeige_hotkey.setEnabled(False)
+        formular.addRow("", self.anzeige_hotkey)
+
+        # Dieser Knopf erscheint nur, wenn macOS die Freigabe verlangt — dann führt
+        # er direkt an die richtige Stelle in den Systemeinstellungen.
+        self.knopf_berechtigung = QPushButton("Bedienungshilfen öffnen …")
+        self.knopf_berechtigung.clicked.connect(self._oeffne_bedienungshilfen)
+        self.knopf_berechtigung.setVisible(False)
+        formular.addRow("", self.knopf_berechtigung)
+
+        self.schalter_autostart = QCheckBox("Beim Anmelden automatisch starten")
+        self.schalter_autostart.toggled.connect(self._autostart_geaendert)
+        formular.addRow("", self.schalter_autostart)
+
+        self.anzeige_autostart = QLabel()
+        self.anzeige_autostart.setWordWrap(True)
+        self.anzeige_autostart.setEnabled(False)
+        formular.addRow("", self.anzeige_autostart)
+
+        self.kontext.bus.hotkey_status_geaendert.connect(self._zeige_hotkey_status)
 
         return gruppe
 
@@ -224,15 +280,11 @@ class EinstellungenAnsicht(QWidget):
         for index, feld in enumerate(self._wochentag_felder):
             feld.setze_minuten(arbeitszeit.wochentag_soll[index])
 
-        # Urlaub wird in halben Tagen geführt; angezeigt werden Stunden eines
-        # Achtstundentags — das ist die Einheit, in der Menschen darüber sprechen.
-        acht_stunden = 480
-        self.feld_urlaubsanspruch.setze_minuten(
-            round(arbeitszeit.urlaubsanspruch_halbtage / HALBTAGE_PRO_TAG * acht_stunden)
+        # Urlaub wird intern in halben Tagen geführt und hier in Tagen angezeigt.
+        self.feld_urlaubsanspruch.setValue(
+            arbeitszeit.urlaubsanspruch_halbtage / HALBTAGE_PRO_TAG
         )
-        self.feld_uebertrag.setze_minuten(
-            round(arbeitszeit.uebertrag_halbtage / HALBTAGE_PRO_TAG * acht_stunden)
-        )
+        self.feld_uebertrag.setValue(arbeitszeit.uebertrag_halbtage / HALBTAGE_PRO_TAG)
         self.feld_ueberstunden_start.setze_minuten(arbeitszeit.ueberstunden_start_min)
 
         stelle = self.auswahl_bundesland.findData(arbeitszeit.bundesland)
@@ -250,6 +302,11 @@ class EinstellungenAnsicht(QWidget):
         stelle = self.feld_sicherungsintervall.findData(intervall)
         if stelle >= 0:
             self.feld_sicherungsintervall.setCurrentIndex(stelle)
+
+        self.feld_hotkey.setKeySequence(
+            QKeySequence(einstellungen.lade_globalen_hotkey(self.kontext.conn))
+        )
+        self._aktualisiere_autostart()
 
         self._aktualisiere_summe()
         self._aktualisiere_sicherungsanzeige()
@@ -281,11 +338,11 @@ class EinstellungenAnsicht(QWidget):
         self.kontext.bus.status_meldung.emit("Einstellungen gespeichert", 4000)
 
     def _pruefe(self) -> str | None:
+        # Die Tagesfelder sind Drehfelder und können nichts Ungültiges enthalten;
+        # geprüft werden nur die frei eingebbaren Zeitfelder.
         for feld in (
             self.feld_wochenarbeitszeit,
             *self._wochentag_felder,
-            self.feld_urlaubsanspruch,
-            self.feld_uebertrag,
             self.feld_ueberstunden_start,
         ):
             fehler = feld.pruefe()
@@ -303,17 +360,14 @@ class EinstellungenAnsicht(QWidget):
         return None
 
     def _lese_arbeitszeit(self) -> Arbeitszeit:
-        acht_stunden = 480
         return Arbeitszeit(
             wochenarbeitszeit_min=self.feld_wochenarbeitszeit.minuten(),
             wochentag_soll=tuple(feld.minuten() for feld in self._wochentag_felder),
             bundesland=self.auswahl_bundesland.currentData(),
             urlaubsanspruch_halbtage=round(
-                self.feld_urlaubsanspruch.minuten() / acht_stunden * HALBTAGE_PRO_TAG
+                self.feld_urlaubsanspruch.value() * HALBTAGE_PRO_TAG
             ),
-            uebertrag_halbtage=round(
-                self.feld_uebertrag.minuten() / acht_stunden * HALBTAGE_PRO_TAG
-            ),
+            uebertrag_halbtage=round(self.feld_uebertrag.value() * HALBTAGE_PRO_TAG),
             ueberstunden_start_min=self.feld_ueberstunden_start.minuten(),
         )
 
@@ -355,6 +409,96 @@ class EinstellungenAnsicht(QWidget):
 
     def _darstellung_geaendert(self) -> None:
         self.kontext.bus.darstellung_geaendert.emit(self.auswahl_modus.currentData())
+
+    # -- Betrieb --------------------------------------------------------------
+
+    def _uebernehme_hotkey(self) -> None:
+        """Übernimmt ein geändertes systemweites Tastenkürzel sofort.
+
+        Bewusst ohne Speichern-Schaltfläche: Nur so lässt sich ausprobieren, ob die
+        Kombination auf diesem System überhaupt greift — und die Rückmeldung kommt
+        unmittelbar.
+        """
+        sequenz = self.feld_hotkey.keySequence().toString(
+            QKeySequence.SequenceFormat.PortableText
+        )
+        einstellungen.speichere_globalen_hotkey(self.kontext.conn, sequenz)
+        self.kontext.bus.globaler_hotkey_geaendert.emit(sequenz)
+
+    def _zeige_hotkey_status(self, grund: str, meldung: str) -> None:
+        """Zeigt an, ob das Kürzel wirkt — und wenn nicht, warum."""
+        farben = {
+            "ok": "#10B981",
+            "keine_berechtigung": "#F59E0B",
+            "wayland": "#F59E0B",
+            "ungueltig": "#EF4444",
+            "fehler": "#EF4444",
+        }
+        farbe = farben.get(grund, "#6B7280")
+        self.anzeige_hotkey.setText(f'<span style="color:{farbe}">{meldung}</span>')
+        self.anzeige_hotkey.setTextFormat(Qt.TextFormat.RichText)
+
+        if grund == "keine_berechtigung":
+            self.knopf_berechtigung.setVisible(True)
+        else:
+            self.knopf_berechtigung.setVisible(False)
+
+    def _oeffne_bedienungshilfen(self) -> None:
+        """Öffnet die macOS-Einstellungen für die Bedienungshilfen."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        QDesktopServices.openUrl(
+            QUrl(
+                "x-apple.systempreferences:com.apple.preference.security"
+                "?Privacy_Accessibility"
+            )
+        )
+
+    def _autostart_geaendert(self) -> None:
+        """Trägt die Anwendung ins Anmeldeobjekt ein oder entfernt sie wieder."""
+        gewuenscht = self.schalter_autostart.isChecked()
+        try:
+            from zeiterfassung.system.autostart import backend, ermittle_programm
+
+            dienst = backend()
+            if gewuenscht:
+                programm, argumente = ermittle_programm()
+                dienst.aktiviere(programm, argumente)
+            else:
+                dienst.deaktiviere()
+        except Exception as fehler:  # noqa: BLE001 — jede Ursache soll sichtbar werden
+            QMessageBox.warning(self, "Automatischer Start", str(fehler))
+            self.schalter_autostart.setChecked(not gewuenscht)
+            return
+
+        einstellungen.speichere_autostart_aktiv(self.kontext.conn, gewuenscht)
+        self._aktualisiere_autostart()
+        self.kontext.bus.status_meldung.emit(
+            "Automatischer Start eingerichtet" if gewuenscht else "Automatischer Start entfernt",
+            4000,
+        )
+
+    def _aktualisiere_autostart(self) -> None:
+        """Zeigt, ob der Eintrag tatsächlich besteht.
+
+        Gefragt wird das **System**, nicht die Einstellung: Wurde der Eintrag von
+        Hand gelöscht, würde die Anzeige sonst dauerhaft etwas Falsches behaupten.
+        """
+        try:
+            from zeiterfassung.system.autostart import backend
+
+            dienst = backend()
+            aktiv = dienst.ist_aktiv()
+            self.schalter_autostart.blockSignals(True)
+            self.schalter_autostart.setChecked(aktiv)
+            self.schalter_autostart.blockSignals(False)
+            self.anzeige_autostart.setText(f"Eingerichtet über: {dienst.beschreibung}")
+        except Exception:  # noqa: BLE001 — auf unbekannten Systemen still bleiben
+            self.schalter_autostart.setChecked(False)
+            self.anzeige_autostart.setText(
+                "Auf diesem System lässt sich der automatische Start nicht einrichten."
+            )
 
     def _aktualisiere_sicherungsanzeige(self) -> None:
         vorhandene = liste_sicherungen()
@@ -445,3 +589,14 @@ def _als_stunden(minuten: int) -> str:
     """Formatiert Minuten als Stundenangabe mit einer Nachkommastelle."""
     stunden = minuten / 60
     return f"{stunden:.1f} h".replace(".", ",")
+
+
+def _tage_feld() -> QDoubleSpinBox:
+    """Ein Eingabefeld für eine Anzahl von Urlaubstagen."""
+    feld = QDoubleSpinBox()
+    feld.setDecimals(1)
+    feld.setSingleStep(0.5)
+    feld.setRange(0.0, 365.0)
+    feld.setSuffix(" Tage")
+    feld.setToolTip("Halbe Tage sind möglich, etwa 2,5 für einen halben Urlaubstag.")
+    return feld

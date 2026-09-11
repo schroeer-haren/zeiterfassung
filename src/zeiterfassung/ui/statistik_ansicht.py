@@ -1,8 +1,8 @@
 """Reiter „Statistik": sechs Auswertungen über einen wählbaren Zeitraum.
 
-Die Rechenarbeit steckt in ``domain/auswertung``, ``domain/soll`` und ``domain/urlaub``.
-Diese Datei enthält deshalb kein SQL und keine eigene Rechnung — jede Zahl kommt aus
-einer Domänenfunktion und wird hier nur beschriftet, angeordnet und eingefärbt.
+Die Rechenarbeit steckt in ``domain/auswertung``, ``domain/soll`` und ``domain/urlaub``:
+Diese Datei enthält kein SQL und keine eigene Rechnung — jede Zahl kommt aus einer
+Domänenfunktion und wird hier nur beschriftet, angeordnet und eingefärbt.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -96,11 +96,7 @@ def zeitraum_fuer(auswahl: str, heute: date) -> tuple[date, date]:
 
 
 def _urlaubs_stichtag(jahr: int, heute: date) -> date:
-    """Der Tag, der „genommen" von „geplant" trennt.
-
-    Für ein vergangenes Jahr gilt alles als genommen, für ein künftiges alles als
-    geplant. Ohne diese Verschiebung würde „heute" jedes andere Jahr falsch darstellen.
-    """
+    """Trennt „genommen" von „geplant": in vergangenen Jahren alles, in künftigen nichts."""
     if jahr < heute.year:
         return date(jahr, 12, 31)
     if jahr > heute.year:
@@ -136,11 +132,9 @@ def _baue_tabelle(spalten: tuple[str, ...], *, dehnbar: int) -> QTableWidget:
     tabelle.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
     tabelle.setAlternatingRowColors(True)
     tabelle.verticalHeader().setVisible(False)
-    for spalte in range(len(spalten)):
-        art = QHeaderView.ResizeMode
-        tabelle.horizontalHeader().setSectionResizeMode(
-            spalte, art.Stretch if spalte == dehnbar else art.ResizeToContents
-        )
+    kopf = tabelle.horizontalHeader()
+    kopf.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    kopf.setSectionResizeMode(dehnbar, QHeaderView.ResizeMode.Stretch)
     return tabelle
 
 
@@ -152,30 +146,8 @@ def _fuelle(tabelle: QTableWidget, zeilen: Sequence[Sequence[QTableWidgetItem]])
             tabelle.setItem(nummer, spalte, element)
     tabelle.resizeRowsToContents()
     hoehe = tabelle.horizontalHeader().height() + 2 * tabelle.frameWidth() + 2
-    hoehe += sum(tabelle.rowHeight(zeile) for zeile in range(tabelle.rowCount()))
+    hoehe += sum(tabelle.rowHeight(nummer) for nummer in range(tabelle.rowCount()))
     tabelle.setFixedHeight(max(60, hoehe))
-
-
-class _Saeulen(SaeulenDiagramm):
-    """Säulendiagramm für diese Ansicht.
-
-    ``SaeulenDiagramm.minimumSizeHint`` ruft sich selbst auf; in einem Layout bricht
-    der Aufbau dadurch mit einem ``RecursionError`` ab. Die Widgets sind hier nicht zu
-    ändern, deshalb ersetzt diese Ansicht die Methode — mit derselben Breite, die die
-    gemeinte Fassung liefert: je Säule die Mindestbreite, dazu die Ränder.
-    """
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._anzahl = 0
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt-Vorgabe
-        breite = max(240, self._anzahl * self.MINDESTBREITE + self.RAND_LINKS + self.RAND_RECHTS)
-        return QSize(breite, 220)
-
-    def setze_daten(self, saeulen: Sequence[Saeule], *, einheit: str = "h") -> None:
-        self._anzahl = len(saeulen)
-        super().setze_daten(saeulen, einheit=einheit)
 
 
 class StatistikAnsicht(QWidget):
@@ -190,18 +162,18 @@ class StatistikAnsicht(QWidget):
 
         aeusseres = QVBoxLayout(self)
         aeusseres.setContentsMargins(0, 0, 0, 0)
-        aeusseres.addLayout(self._baue_kopfzeile())
+        aeusseres.addLayout(self._kopfzeile())
 
         inhalt = QWidget()
         layout = QVBoxLayout(inhalt)
         layout.setSpacing(16)
         for abschnitt in (
-            self._abschnitt_kennzahlen(),
-            self._abschnitt_projekte(),
-            self._abschnitt_wochen(),
-            self._abschnitt_ueberstunden(),
-            self._abschnitt_urlaub(),
-            self._abschnitt_wochentage(),
+            self._kennzahlen_abschnitt(),
+            self._projekte_abschnitt(),
+            self._wochen_abschnitt(),
+            self._ueberstunden_abschnitt(),
+            self._urlaub_abschnitt(),
+            self._wochentage_abschnitt(),
         ):
             layout.addWidget(abschnitt)
         layout.addStretch()
@@ -222,19 +194,16 @@ class StatistikAnsicht(QWidget):
 
     # -- Aufbau ---------------------------------------------------------------
 
-    def _baue_kopfzeile(self) -> QHBoxLayout:
+    def _kopfzeile(self) -> QHBoxLayout:
         zeile = QHBoxLayout()
         self.auswahl_zeitraum = QComboBox()
         self.auswahl_zeitraum.addItems(ZEITRAEUME)
         self.auswahl_zeitraum.setAccessibleName("Zeitraum der Auswertung")
         self.auswahl_zeitraum.currentIndexChanged.connect(self._zeitraum_geaendert)
-
         self.anzeige_zeitraum = QLabel()
         self.anzeige_zeitraum.setEnabled(False)
         self.knopf_export = QPushButton("Excel-Export …")
-        self.knopf_export.setToolTip("Den Zeitraum als Excel-Arbeitsmappe schreiben")
         self.knopf_export.clicked.connect(self._exportiere)
-
         zeile.addWidget(QLabel("Zeitraum:"))
         zeile.addWidget(self.auswahl_zeitraum)
         zeile.addSpacing(12)
@@ -243,24 +212,8 @@ class StatistikAnsicht(QWidget):
         zeile.addWidget(self.knopf_export)
         return zeile
 
-    def _kachel(self, titel: str) -> tuple[QFrame, QLabel]:
-        """Eine Kachel für eine Kennzahl; zurück kommt sie samt ihrem Wertfeld."""
-        kachel = QFrame()
-        kachel.setFrameShape(QFrame.Shape.StyledPanel)
-        felder = QVBoxLayout(kachel)
-        felder.setContentsMargins(12, 10, 12, 10)
-        beschriftung = QLabel(titel)
-        beschriftung.setEnabled(False)
-        wert = QLabel("–")
-        schrift = wert.font()
-        schrift.setPointSize(schrift.pointSize() + 6)
-        schrift.setBold(True)
-        wert.setFont(schrift)
-        felder.addWidget(beschriftung)
-        felder.addWidget(wert)
-        return kachel, wert
-
-    def _abschnitt_kennzahlen(self) -> QGroupBox:
+    def _kennzahlen_abschnitt(self) -> QGroupBox:
+        """Vier Kacheln nebeneinander."""
         gruppe = QGroupBox("Kennzahlen")
         zeile = QHBoxLayout(gruppe)
         self.kacheln: dict[str, QLabel] = {}
@@ -270,12 +223,24 @@ class StatistikAnsicht(QWidget):
             ("laengster", "Längster Tag"),
             ("anzahl", "Anzahl Einträge"),
         ):
-            kachel, wert = self._kachel(titel)
+            kachel = QFrame()
+            kachel.setFrameShape(QFrame.Shape.StyledPanel)
+            felder = QVBoxLayout(kachel)
+            felder.setContentsMargins(12, 10, 12, 10)
+            beschriftung = QLabel(titel)
+            beschriftung.setEnabled(False)
+            wert = QLabel("–")
+            schrift = wert.font()
+            schrift.setPointSize(schrift.pointSize() + 6)
+            schrift.setBold(True)
+            wert.setFont(schrift)
+            felder.addWidget(beschriftung)
+            felder.addWidget(wert)
             zeile.addWidget(kachel, 1)
             self.kacheln[schluessel] = wert
         return gruppe
 
-    def _abschnitt_projekte(self) -> QGroupBox:
+    def _projekte_abschnitt(self) -> QGroupBox:
         gruppe = QGroupBox("Stunden pro Projekt")
         layout = QVBoxLayout(gruppe)
         self.diagramm_projekte = BalkenDiagramm()
@@ -284,12 +249,11 @@ class StatistikAnsicht(QWidget):
         layout.addWidget(self.tabelle_projekte)
         return gruppe
 
-    def _abschnitt_wochen(self) -> QGroupBox:
+    def _wochen_abschnitt(self) -> QGroupBox:
         gruppe = QGroupBox("Ist und Soll pro Woche")
         layout = QVBoxLayout(gruppe)
-        self.diagramm_wochen = _Saeulen()
-        # Ein Jahr hat über fünfzig Wochen; das Diagramm darf breiter sein als das
-        # Fenster, soll aber nur sich selbst rollen und nicht die ganze Seite.
+        self.diagramm_wochen = SaeulenDiagramm()
+        # Ein Jahr hat über fünfzig Wochen — das Diagramm rollt für sich, nicht die Seite.
         rolle = QScrollArea()
         rolle.setWidget(self.diagramm_wochen)
         rolle.setWidgetResizable(True)
@@ -302,7 +266,7 @@ class StatistikAnsicht(QWidget):
         layout.addLayout(self.wochen_zeilen)
         return gruppe
 
-    def _abschnitt_ueberstunden(self) -> QGroupBox:
+    def _ueberstunden_abschnitt(self) -> QGroupBox:
         gruppe = QGroupBox("Überstundenkonto")
         layout = QVBoxLayout(gruppe)
         self.anzeige_konto = QLabel()
@@ -320,16 +284,11 @@ class StatistikAnsicht(QWidget):
         layout.addWidget(self.tabelle_konto)
         return gruppe
 
-    def _abschnitt_urlaub(self) -> QGroupBox:
+    def _urlaub_abschnitt(self) -> QGroupBox:
         self.gruppe_urlaub = QGroupBox("Urlaubsübersicht")
         layout = QHBoxLayout(self.gruppe_urlaub)
         self.tabelle_urlaub = _baue_tabelle(("Position", "Tage"), dehnbar=0)
 
-        rest_spalte = QVBoxLayout()
-        rest_spalte.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        beschriftung = QLabel("Rest")
-        beschriftung.setEnabled(False)
-        beschriftung.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.urlaub_rest = QLabel("–")
         self.urlaub_rest.setAlignment(Qt.AlignmentFlag.AlignCenter)
         schrift = self.urlaub_rest.font()
@@ -339,7 +298,9 @@ class StatistikAnsicht(QWidget):
         self.urlaub_hinweis = QLabel("Tage")
         self.urlaub_hinweis.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.urlaub_hinweis.setEnabled(False)
-        rest_spalte.addWidget(beschriftung)
+        rest_spalte = QVBoxLayout()
+        rest_spalte.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        rest_spalte.addWidget(QLabel("Rest"))
         rest_spalte.addWidget(self.urlaub_rest)
         rest_spalte.addWidget(self.urlaub_hinweis)
 
@@ -347,10 +308,10 @@ class StatistikAnsicht(QWidget):
         layout.addLayout(rest_spalte, 2)
         return self.gruppe_urlaub
 
-    def _abschnitt_wochentage(self) -> QGroupBox:
+    def _wochentage_abschnitt(self) -> QGroupBox:
         gruppe = QGroupBox("Verteilung nach Wochentag")
         layout = QVBoxLayout(gruppe)
-        self.diagramm_wochentage = _Saeulen()
+        self.diagramm_wochentage = SaeulenDiagramm()
         layout.addWidget(self.diagramm_wochentage)
         return gruppe
 
@@ -388,12 +349,8 @@ class StatistikAnsicht(QWidget):
 
     def _zeige_kennzahlen(self, eintraege, abwesenheiten) -> None:
         zahlen = zahlenwerte(
-            eintraege,
-            self.kontext.arbeitszeit,
-            self._von,
-            self._bis,
-            feiertage=self.kontext.feiertage,
-            abwesenheiten=abwesenheiten,
+            eintraege, self.kontext.arbeitszeit, self._von, self._bis,
+            feiertage=self.kontext.feiertage, abwesenheiten=abwesenheiten,
         )
         summe = sum(eintrag.dauer_min for eintrag in eintraege)
         self.kacheln["summe"].setText(f"{formatiere_dauer(summe)} h")
@@ -407,10 +364,8 @@ class StatistikAnsicht(QWidget):
         self.diagramm_projekte.setze_daten(
             [
                 Balken(
-                    bezeichnung=summe.projekt.name,
-                    wert=summe.stunden_dezimal,
-                    farbe=summe.projekt.farbe,
-                    zusatz=f"{prozent:.0f} %",
+                    bezeichnung=summe.projekt.name, wert=summe.stunden_dezimal,
+                    farbe=summe.projekt.farbe, zusatz=f"{prozent:.0f} %",
                 )
                 for summe, prozent in zip(summen, prozente)
             ]
@@ -430,7 +385,9 @@ class StatistikAnsicht(QWidget):
     def _zeige_wochen(self, wochen) -> None:
         self.diagramm_wochen.setze_daten(
             [
-                Saeule(bezeichnung=f"KW {woche.kw}", ist=woche.ist_min / 60, soll=woche.soll_min / 60)
+                Saeule(
+                    bezeichnung=f"KW {woche.kw}", ist=woche.ist_min / 60, soll=woche.soll_min / 60
+                )
                 for woche in wochen
             ]
         )
@@ -459,11 +416,8 @@ class StatistikAnsicht(QWidget):
             # Alle Tage des Zeitraums, damit Feier- und Urlaubstage keine Lücke lassen.
             tage=[wert.datum for wert in tage],
         )
-        # Der Verlauf liefert Paare aus Datum und Kontostand — in dieser Reihenfolge.
-        if verlauf:
-            stand_am, stand = verlauf[-1]
-        else:
-            stand_am, stand = self._bis, arbeitszeit.ueberstunden_start_min
+        # Der letzte Wert des Verlaufs ist der Stand nach dem letzten Tag des Zeitraums.
+        stand_am, stand = verlauf[-1] if verlauf else (self._bis, arbeitszeit.ueberstunden_start_min)
         self.anzeige_konto.setText(
             f"Stand am {formatiere_datum(stand_am)}: "
             f"<span style='color:{farbe_fuer_saldo(stand)}'>{formatiere_saldo(stand)}</span>"
@@ -495,19 +449,16 @@ class StatistikAnsicht(QWidget):
             stichtag=_urlaubs_stichtag(jahr, date.today()),
         )
         self.gruppe_urlaub.setTitle(f"Urlaubsübersicht {jahr}")
-        _fuelle(
-            self.tabelle_urlaub,
-            [
-                (_zelle(bezeichnung), _zelle(f"{_komma(tage)} Tage", rechts=True))
-                for bezeichnung, tage in (
-                    ("Anspruch", uebersicht.anspruch_tage),
-                    ("Übertrag", uebersicht.uebertrag_tage),
-                    ("Genommen", uebersicht.genommen_tage),
-                    ("Geplant", uebersicht.geplant_tage),
-                    ("Rest", uebersicht.rest_tage),
-                )
-            ],
-        )
+        _fuelle(self.tabelle_urlaub, [
+            (_zelle(bezeichnung), _zelle(f"{_komma(tage)} Tage", rechts=True))
+            for bezeichnung, tage in (
+                ("Anspruch", uebersicht.anspruch_tage),
+                ("Übertrag", uebersicht.uebertrag_tage),
+                ("Genommen", uebersicht.genommen_tage),
+                ("Geplant", uebersicht.geplant_tage),
+                ("Rest", uebersicht.rest_tage),
+            )
+        ])
         self.urlaub_rest.setText(_komma(uebersicht.rest_tage))
         if uebersicht.ist_ueberzogen:
             self.urlaub_rest.setStyleSheet(f"color: {FARBE_NEGATIV};")
@@ -539,16 +490,14 @@ class StatistikAnsicht(QWidget):
         if not pfad:
             return
         try:
-            # Innerhalb der Methode: Der Export entsteht womöglich gerade erst, und die
-            # Ansicht soll auch ohne ihn vollständig starten.
+            # Innerhalb der Methode, weil der Export womöglich gerade erst entsteht.
             from zeiterfassung.services import excel_export
 
             exportiere = excel_export.exportiere_zeitraum
         except (ImportError, AttributeError):
             QMessageBox.information(
-                self,
-                APP_NAME,
-                "Der Excel-Export steht noch nicht bereit. Sobald er vorhanden ist, "
+                self, APP_NAME,
+                "Der Excel-Export steht noch nicht bereit; sobald er vorhanden ist, "
                 "schreibt diese Schaltfläche den Zeitraum als Arbeitsmappe.",
             )
             return

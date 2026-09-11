@@ -138,6 +138,35 @@ def speichere_darstellung(conn: sqlite3.Connection, modus: str) -> None:
     repo_einstellungen.schreiben(conn, SCHLUESSEL_DARSTELLUNG, modus)
 
 
+def lade_globalen_hotkey(conn: sqlite3.Connection) -> str:
+    """Das systemweit gültige Tastenkürzel, das das Fenster nach vorn holt.
+
+    Ein leerer Wert bedeutet: kein globaler Hotkey. Die Anwendung bleibt über das
+    Tray-Symbol und das Menü erreichbar.
+    """
+    wert = repo_einstellungen.lesen(conn, SCHLUESSEL_HOTKEY, STANDARD_HOTKEY)
+    return wert if isinstance(wert, str) else STANDARD_HOTKEY
+
+
+def speichere_globalen_hotkey(conn: sqlite3.Connection, sequenz: str) -> None:
+    """Merkt sich das systemweit gültige Tastenkürzel."""
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_HOTKEY, sequenz)
+
+
+def lade_autostart_aktiv(conn: sqlite3.Connection) -> bool:
+    """Ob die Anwendung beim Anmelden starten soll.
+
+    Das ist nur der **Wunsch** des Nutzers. Ob der Eintrag tatsächlich besteht,
+    ermittelt die Autostart-Umsetzung durch Nachsehen beim System — sonst driftet
+    der angezeigte Zustand, sobald jemand die Datei von Hand löscht.
+    """
+    return bool(repo_einstellungen.lesen(conn, SCHLUESSEL_AUTOSTART, False))
+
+
+def speichere_autostart_aktiv(conn: sqlite3.Connection, aktiv: bool) -> None:
+    repo_einstellungen.schreiben(conn, SCHLUESSEL_AUTOSTART, bool(aktiv))
+
+
 def lade_backup_intervall(conn: sqlite3.Connection) -> int:
     """Abstand zwischen zwei automatischen Sicherungen in Stunden."""
     return _als_zahl(conn, SCHLUESSEL_BACKUP_INTERVALL, STANDARD_BACKUP_INTERVALL_STUNDEN)

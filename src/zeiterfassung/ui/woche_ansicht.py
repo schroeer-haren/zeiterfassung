@@ -1,30 +1,19 @@
 """Reiter „Woche": alle sieben Tage einer Woche mit ihren Einträgen und Summen.
 
 Die Woche läuft von Montag bis Sonntag; jeder Tag bekommt einen Block aus
-Kopfzeile, Tabelle und Tagesbilanz, darunter steht die Wochensumme. Die Blöcke
-sitzen in einem Rollbereich, damit die Ansicht in kleinen Fenstern bedienbar bleibt.
+Kopfzeile, Tabelle und Tagesbilanz, darunter steht die Wochensumme.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import date, timedelta
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QFrame,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from zeiterfassung.db import repo_abwesenheiten, repo_eintraege, repo_projekte
@@ -34,19 +23,13 @@ from zeiterfassung.domain.zeit import formatiere_dauer, formatiere_uhrzeit
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.dialog_eintrag import EintragDialog
 from zeiterfassung.ui.lokalisierung import formatiere_datum
-from zeiterfassung.ui.styling import (
-    farbe_fuer_saldo,
-    formatiere_saldo,
-    gedaempfte_farbe_aktuell,
-)
+from zeiterfassung.ui.styling import farbe_fuer_saldo, formatiere_saldo, gedaempfte_farbe_aktuell
 
 #: Die Spalten der Tagestabellen — dieselben wie in der Tagesansicht.
 SPALTEN = ("Von", "Bis", "Dauer", "Projekt", "Notiz")
 
-#: Sieben Tage, Montag bis Sonntag.
+#: Sieben Tage von Montag bis Sonntag; TRENNER steht zwischen den Summenangaben.
 TAGE_PRO_WOCHE = 7
-
-#: Trennzeichen zwischen den Angaben einer Summenzeile.
 TRENNER = " · "
 
 
@@ -58,8 +41,8 @@ def _montag_von(datum: date) -> date:
 def _summen_html(wert: TagesWert | WochenWert, *, stunden: bool) -> str:
     """Eine Summenzeile als Rich Text, den Saldo in seiner Farbe.
 
-    ``stunden`` hängt bei Ist und Soll ein „h" an — in den Kopf- und Fußzeilen der
-    Woche, wo die Zahlen nicht unter der Spalte „Dauer" stehen.
+    ``stunden`` hängt bei Ist und Soll ein „h" an — in den Zeilen der Woche, wo die
+    Zahlen nicht unter der Spalte „Dauer" stehen.
     """
     einheit = " h" if stunden else ""
     return (
@@ -94,19 +77,6 @@ def _setze_fett(widget: QLabel, fett: bool) -> None:
     widget.setFont(schrift)
 
 
-@dataclass(frozen=True, slots=True)
-class _Zeile:
-    """Eine fertig aufbereitete Tabellenzeile — der Block kennt keine Datenbank."""
-
-    von: str
-    bis: str
-    dauer: str
-    projekt: str
-    farbe: str | None
-    notiz: str
-    eintrag_id: int | None = None
-
-
 class _TagesBlock(QFrame):
     """Ein Tag der Woche: Kopfzeile, Hinweis und Tabelle."""
 
@@ -130,9 +100,8 @@ class _TagesBlock(QFrame):
         kopf.addWidget(self.summen)
         layout.addLayout(kopf)
 
-        #: Der Feiertags- oder Abwesenheitshinweis steht über der Tabelle, damit er
-        #: erfasste Zeiten nicht verdeckt. Von Anfang an verborgen — sonst bläht die
-        #: leere Zeile schon den ersten Aufbau des Fensters auf.
+        #: Der Hinweis steht über der Tabelle, damit er erfasste Zeiten nicht
+        #: verdeckt; von Anfang an verborgen, sonst bläht die leere Zeile den Block auf.
         self.hinweis = QLabel()
         self.hinweis.setWordWrap(True)
         self.hinweis.setVisible(False)
@@ -163,50 +132,65 @@ class _TagesBlock(QFrame):
         self,
         wert: TagesWert,
         *,
-        zeilen: Sequence[_Zeile],
-        hinweise: Sequence[str],
-        heute: bool,
-        gedaempft: bool,
+        eintraege: Sequence[Zeiteintrag],
+        projekte: dict[int, Projekt | None],
+        abwesenheiten: Sequence[Abwesenheit],
+        feiertag: str | None,
     ) -> None:
         """Füllt den Block mit den Daten eines Tages."""
         self.datum = wert.datum
-        self._fuelle_tabelle(zeilen)
+        self._fuelle_tabelle(eintraege, projekte)
 
+        gedaempft = feiertag is not None or wert.datum.weekday() >= 5
         self.beschriftung.setText(
             _gedaempft_html(formatiere_datum(wert.datum, mit_wochentag=True), gedaempft)
         )
         self.summen.setText(_summen_html(wert, stunden=False))
         for label in (self.beschriftung, self.summen):
-            _setze_fett(label, heute)
+            _setze_fett(label, wert.datum == date.today())
 
+        hinweise = [f"Feiertag: {feiertag}"] if feiertag else []
+        for abwesenheit in abwesenheiten:
+            umfang = "ganzer Tag" if abwesenheit.ist_ganzer_tag else "halber Tag"
+            hinweise.append(f"{abwesenheit.art.bezeichnung} ({umfang})")
         self.hinweis.setText(TRENNER.join(hinweise))
         self.hinweis.setVisible(bool(hinweise))
         # Der Hinweis tritt nur dann an die Stelle der Tabelle, wenn dort nichts
         # erfasst ist — ein Feiertag darf erfasste Zeiten nicht verstecken.
-        self.tabelle.setVisible(bool(zeilen) or not hinweise)
+        self.tabelle.setVisible(bool(eintraege) or not hinweise)
 
-    def _fuelle_tabelle(self, zeilen: Sequence[_Zeile]) -> None:
+    def _fuelle_tabelle(
+        self, eintraege: Sequence[Zeiteintrag], projekte: dict[int, Projekt | None]
+    ) -> None:
         self.tabelle.clearSpans()
-        if not zeilen:
+        if not eintraege:
             self._zeige_keine_eintraege()
             return
 
-        self.tabelle.setRowCount(len(zeilen))
-        for position, zeile in enumerate(zeilen):
-            werte = (zeile.von, zeile.bis, zeile.dauer, zeile.projekt, zeile.notiz)
+        self.tabelle.setRowCount(len(eintraege))
+        for position, eintrag in enumerate(eintraege):
+            bis = formatiere_uhrzeit(eintrag.ende_min)
+            if eintrag.folgetag:
+                bis += " (Folgetag)"
+            projekt = projekte.get(eintrag.projekt_id)
+            werte = (
+                formatiere_uhrzeit(eintrag.start_min),
+                bis,
+                formatiere_dauer(eintrag.dauer_min),
+                f"● {projekt.name}" if projekt else "— gelöscht —",
+                eintrag.notiz,
+            )
             for spalte, wert in enumerate(werte):
                 self.tabelle.setItem(position, spalte, QTableWidgetItem(wert))
 
-            self.tabelle.item(position, 0).setData(
-                Qt.ItemDataRole.UserRole, zeile.eintrag_id
-            )
+            self.tabelle.item(position, 0).setData(Qt.ItemDataRole.UserRole, eintrag.id)
             self.tabelle.item(position, 2).setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
-            if zeile.farbe is not None:
-                self.tabelle.item(position, 3).setForeground(QColor(zeile.farbe))
+            if projekt is not None:
+                self.tabelle.item(position, 3).setForeground(QColor(projekt.farbe))
 
-        self._passe_hoehe_an(len(zeilen))
+        self._passe_hoehe_an(len(eintraege))
 
     def _zeige_keine_eintraege(self) -> None:
         """Ein Tag ohne Einträge bekommt eine einzige gedämpfte Zeile."""
@@ -222,25 +206,16 @@ class _TagesBlock(QFrame):
         self._passe_hoehe_an(1)
 
     def _passe_hoehe_an(self, zeilen: int) -> None:
-        """Höhe so setzen, dass die Tabelle ohne eigene Bildlaufleiste auskommt.
-
-        Ein Rollbalken **in** der Tabelle finge das Mausrad ab; dann ließe sich die
-        Woche nur noch über die schmale Leiste am Rand durchrollen.
-        """
+        """Höhe so setzen, dass die Tabelle ohne eigene Bildlaufleiste auskommt."""
         kopf = self.tabelle.horizontalHeader()
         kopfhoehe = kopf.height() or kopf.sizeHint().height()
         zeilenhoehe = self.tabelle.rowHeight(0) if zeilen else 0
-        self.tabelle.setFixedHeight(kopfhoehe + zeilen * zeilenhoehe + 2 * self.tabelle.frameWidth() + 2)
+        rahmen = 2 * self.tabelle.frameWidth() + 2
+        self.tabelle.setFixedHeight(kopfhoehe + zeilen * zeilenhoehe + rahmen)
 
     def eintrag_id(self) -> int | None:
-        """Die Kennung des Eintrags in der markierten Zeile, sonst ``None``.
-
-        ``None`` heißt „hier ist nichts erfasst" — auch für die Zeile ohne Einträge.
-        """
-        zeile = self.tabelle.currentRow()
-        if zeile < 0:
-            return None
-        element = self.tabelle.item(zeile, 0)
+        """Die Kennung des Eintrags in der markierten Zeile, sonst ``None``."""
+        element = self.tabelle.item(self.tabelle.currentRow(), 0)
         return None if element is None else element.data(Qt.ItemDataRole.UserRole)
 
 
@@ -354,94 +329,48 @@ class WochenAnsicht(QWidget):
             abwesenheit_je_tag.setdefault(abwesenheit.datum, []).append(abwesenheit)
 
         werte = tageswerte(
-            eintraege,
-            self.kontext.arbeitszeit,
-            von,
-            bis,
-            feiertage=self.kontext.feiertage,
-            abwesenheiten=abwesenheiten,
+            eintraege, self.kontext.arbeitszeit, von, bis,
+            feiertage=self.kontext.feiertage, abwesenheiten=abwesenheiten,
         )
 
-        heute = date.today()
-        projekte: dict[int, Projekt | None] = {}
+        projekte = self._projekte(eintraege)
         for block, wert in zip(self.bloecke, werte):
-            feiertag = self.kontext.feiertage.name(wert.datum)
             block.zeige(
                 wert,
-                zeilen=self._zeilen(je_tag.get(wert.datum, ()), projekte),
-                hinweise=self._hinweise(feiertag, abwesenheit_je_tag.get(wert.datum, ())),
-                heute=wert.datum == heute,
-                gedaempft=feiertag is not None or wert.datum.weekday() >= 5,
+                eintraege=je_tag.get(wert.datum, ()),
+                projekte=projekte,
+                abwesenheiten=abwesenheit_je_tag.get(wert.datum, ()),
+                feiertag=self.kontext.feiertage.name(wert.datum),
             )
 
         self._gleiche_spaltenbreiten_an()
         self._aktualisiere_summen(werte, von, bis)
 
-    def _zeilen(
-        self, eintraege: Sequence[Zeiteintrag], projekte: dict[int, Projekt | None]
-    ) -> list[_Zeile]:
-        """Bereitet die Einträge eines Tages für die Tabelle auf."""
-        zeilen: list[_Zeile] = []
+    def _projekte(self, eintraege: Sequence[Zeiteintrag]) -> dict[int, Projekt | None]:
+        """Schlägt die Projekte der Woche einmal nach, statt Zeile für Zeile."""
+        projekte: dict[int, Projekt | None] = {}
         for eintrag in eintraege:
-            bis = formatiere_uhrzeit(eintrag.ende_min)
-            if eintrag.folgetag:
-                bis += " (Folgetag)"
-
             if eintrag.projekt_id not in projekte:
                 projekte[eintrag.projekt_id] = repo_projekte.nach_id(
                     self.kontext.conn, eintrag.projekt_id
                 )
-            projekt = projekte[eintrag.projekt_id]
-
-            zeilen.append(
-                _Zeile(
-                    von=formatiere_uhrzeit(eintrag.start_min),
-                    bis=bis,
-                    dauer=formatiere_dauer(eintrag.dauer_min),
-                    projekt=f"● {projekt.name}" if projekt else "— gelöscht —",
-                    farbe=projekt.farbe if projekt else None,
-                    notiz=eintrag.notiz,
-                    eintrag_id=eintrag.id,
-                )
-            )
-        return zeilen
-
-    @staticmethod
-    def _hinweise(feiertag: str | None, abwesenheiten: Sequence[Abwesenheit]) -> list[str]:
-        """Feiertags- und Abwesenheitshinweise eines Tages."""
-        hinweise = [f"Feiertag: {feiertag}"] if feiertag else []
-        for abwesenheit in abwesenheiten:
-            umfang = "ganzer Tag" if abwesenheit.ist_ganzer_tag else "halber Tag"
-            hinweise.append(f"{abwesenheit.art.bezeichnung} ({umfang})")
-        return hinweise
+        return projekte
 
     def _gleiche_spaltenbreiten_an(self) -> None:
-        """Gibt allen Tagen dieselben Spaltenbreiten.
-
-        Jeder Tag hat seine eigene Tabelle; ohne diesen Schritt stünden die Zeiten
-        der Tage untereinander versetzt, weil sich jede Tabelle an ihrem eigenen
-        Inhalt ausrichtet.
-        """
-        breiten = [0] * (len(SPALTEN) - 1)
+        """Gibt allen Tagen dieselben Spaltenbreiten — sonst stünden sie versetzt."""
         for block in self.bloecke:
             block.tabelle.resizeColumnsToContents()
-            for spalte in range(len(breiten)):
-                breiten[spalte] = max(breiten[spalte], block.tabelle.columnWidth(spalte))
-
-        if not any(breiten):
-            return
-        for block in self.bloecke:
-            for spalte, breite in enumerate(breiten):
+        for spalte in range(len(SPALTEN) - 1):
+            breite = max(block.tabelle.columnWidth(spalte) for block in self.bloecke)
+            for block in self.bloecke:
                 block.tabelle.setColumnWidth(spalte, breite)
 
     def _aktualisiere_summen(
         self, werte: Sequence[TagesWert], von: date, bis: date
     ) -> None:
         woche = WochenWert(
-            wochenstart=von,
-            wochenende=bis,
-            kw=von.isocalendar().week,
-            jahr=von.isocalendar().year,
+            wochenstart=von, wochenende=bis,
+            kw=von.isocalendar().week, jahr=von.isocalendar().year,
             ist_min=sum(wert.ist_min for wert in werte),
             soll_min=sum(wert.soll_min for wert in werte),
         )
@@ -476,9 +405,7 @@ class WochenAnsicht(QWidget):
             return
 
         kennung = block.eintrag_id()
-        eintrag = (
-            repo_eintraege.nach_id(self.kontext.conn, kennung) if kennung is not None else None
-        )
+        eintrag = repo_eintraege.nach_id(self.kontext.conn, kennung) if kennung else None
 
         if eintrag is None:
             dialog = EintragDialog(self.kontext, datum=block.datum, parent=self)

@@ -37,6 +37,15 @@ class AppSignale(QObject):
     #: Die Tastenkürzel wurden geändert und müssen neu gesetzt werden.
     tastenkuerzel_geaendert = Signal()
 
+    #: Der Nutzer hat ein anderes systemweites Tastenkürzel gewählt.
+    globaler_hotkey_geaendert = Signal(str)
+
+    #: Rückmeldung des Hotkey-Dienstes: Grund und Meldung für die Oberfläche.
+    hotkey_status_geaendert = Signal(str, str)
+
+    #: Der Autostart-Wunsch hat sich geändert.
+    autostart_geaendert = Signal(bool)
+
     #: Eine Meldung für die Statusleiste, zusammen mit der Anzeigedauer in
     #: Millisekunden.
     status_meldung = Signal(str, int)
