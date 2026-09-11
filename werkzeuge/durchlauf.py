@@ -272,6 +272,19 @@ def main() -> int:
 
     ungueltig = hotkey.setze("Ctrl")
     pruefe("Nur Zusatztasten werden abgelehnt", ungueltig.grund == "ungueltig")
+
+    # **Ob es auslöst, lässt sich nicht messen — nur erfragen.** Eingespiegelte
+    # Tastendrücke durchlaufen die Hotkey-Erkennung des Systems nicht; ein
+    # selbst gebautes Ereignis prüft nur sich selbst. Wer hier eine Zahl
+    # hinschreibt, ohne jemanden drücken zu lassen, behauptet eine Messung, die
+    # es nicht gibt. Deshalb wird gefragt.
+    status = hotkey.setze("Ctrl+Alt+T")
+    if status.aktiv:
+        antwort = input(
+            "    Bitte jetzt Strg+Alt+T drücken (⌥⌘T) und danach Ja/Nein eingeben.\n"
+            "    Hat die Anwendung reagiert? [j/n] "
+        ).strip().lower()
+        pruefe("Das Kürzel löst bei einem echten Tastendruck aus", antwort in ("j", "ja"))
     hotkey.beenden()
 
     # -- Autostart ------------------------------------------------------------

@@ -398,14 +398,21 @@ class CarbonHotkey:
         return None
 
     def stoppe(self) -> None:
-        """Meldet die Kombination wieder ab."""
+        """Meldet die Kombination wieder ab.
+
+        **Die Reihenfolge ist wichtig.** Carbon hält einen Zeiger auf den
+        Rückruf, bis ``RemoveEventHandler`` ihn entfernt. Wird das Objekt vorher
+        fallengelassen, zeigt der Zeiger auf freigegebenen Speicher — und der
+        nächste Tastendruck beendet das Programm. Deshalb erst abmelden, dann
+        verwerfen.
+        """
         bibliothek, self._bibliothek = self._bibliothek, None
         ref, self._ref = self._ref, None
         handler_ref, self._handler_ref = self._handler_ref, None
         self._ausgeloest = None
-        self._rueckruf = None
 
         if bibliothek is None:
+            self._rueckruf = None
             return
         try:
             if ref:
@@ -414,6 +421,9 @@ class CarbonHotkey:
                 bibliothek.RemoveEventHandler(handler_ref)
         except Exception as fehler:  # noqa: BLE001 — beim Beenden nicht mehr wichtig
             _LOG.debug("Die Abmeldung des Tastenkürzels misslang: %s", fehler)
+
+        # Erst jetzt: Carbon kennt den Rückruf nicht mehr.
+        self._rueckruf = None
 
     # -- Innereien ------------------------------------------------------------
 

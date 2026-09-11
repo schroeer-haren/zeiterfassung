@@ -320,3 +320,62 @@ class TestEreignisart:
         art = anmeldung[3]._obj
         assert art.klasse == hotkey_carbon.KLASSE_TASTATUR
         assert art.art == hotkey_carbon.ART_HOTKEY_GEDRUECKT
+
+
+class TestAbmelden:
+    """Die Reihenfolge beim Abmelden.
+
+    Carbon hält einen Zeiger auf den Rückruf, bis er ihn entfernt. Wird das
+    Objekt vorher fallengelassen, zeigt der Zeiger auf freigegebenen Speicher —
+    der nächste Tastendruck beendet dann das Programm. Erst abmelden, dann
+    verwerfen.
+    """
+
+    class _Schein:
+        def __init__(self, ergebnis=None):
+            self.ergebnis = ergebnis
+
+        def __call__(self, *args):
+            return self.ergebnis
+
+    def _backend_mit_schein(self, monkeypatch):
+        gemerkt: dict = {}
+        bibliothek = type("ScheinBibliothek", (), {})()
+
+        def entferne(handler):
+            # Zu diesem Zeitpunkt muss der Rückruf noch leben.
+            gemerkt["rueckruf_beim_abmelden"] = backend._rueckruf is not None
+            return 0
+
+        def installiere(*args):
+            # Das Handle zurückschreiben — sonst gäbe es beim Abmelden nichts zu
+            # entfernen, und der Test prüfte einen leeren Fall.
+            args[5]._obj.value = 4321
+            return 0
+
+        bibliothek.GetEventDispatcherTarget = self._Schein(4711)
+        bibliothek.InstallEventHandler = installiere
+        bibliothek.RegisterEventHotKey = self._Schein(0)
+        bibliothek.UnregisterEventHotKey = self._Schein(0)
+        bibliothek.RemoveEventHandler = entferne
+
+        monkeypatch.setattr(hotkey_carbon, "lade_bibliothek", lambda: bibliothek)
+        backend = hotkey_carbon.CarbonHotkey()
+        return backend, gemerkt
+
+    def test_der_rueckruf_lebt_beim_abmelden_noch(self, monkeypatch):
+        backend, gemerkt = self._backend_mit_schein(monkeypatch)
+        backend.starte("Ctrl+Alt+T", lambda: None)
+
+        backend.stoppe()
+
+        assert gemerkt["rueckruf_beim_abmelden"] is True, (
+            "der Rückruf wurde fallengelassen, bevor Carbon ihn entfernt hat"
+        )
+        assert backend._rueckruf is None, "nach dem Abmelden darf er weg sein"
+
+    def test_abmelden_ohne_anmeldung_ist_harmlos(self):
+        dienst = hotkey_carbon.CarbonHotkey()
+        dienst.stoppe()
+        dienst.stoppe()
+        assert dienst.laeuft is False

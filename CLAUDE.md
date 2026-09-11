@@ -236,10 +236,16 @@ kEventRawKeyModifiersChanged = 4   kEventHotKeyPressed = 5   kEventHotKeyRelease
 
 **Eine selbst gebaute Prüfung findet diesen Fehler nicht.** Wer ein Ereignis der
 Art 1 in die Warteschlange legt, sieht den Rückruf für Art 1 feuern — und prüft
-damit sich selbst. Eingespiegelte Tastendrücke (`CGEventPost`, `osascript`)
-durchlaufen die Hotkey-Erkennung des Systems ohnehin nicht: Ein
-Ereignis-Beobachter sieht sie, ein angemeldetes Kürzel nicht. Der Weg lässt sich
-deshalb nur mit einem echten Fingertipp prüfen; im Protokoll steht dann
+damit sich selbst. Der Rückruf *und* die Prüfung müssen dieselbe Art benutzen,
+sonst sagt der Treffer nichts über den Weg.
+
+**Ob es bei einem Tastendruck auslöst, wird nachgefragt, nicht gemessen.**
+`werkzeuge/durchlauf.py` lässt jemanden drücken und fragt. Was mit eingespiegelten
+Ereignissen geht, ist nicht verlässlich zu beantworten — gemessen wurde beides:
+Läufe, in denen `CGEventPost` gar kein sichtbares Ereignis erzeugte, und Läufe, in
+denen ein eingespeister Druck einen angemeldeten Hotkey auslöste. Wer hier eine
+Zahl behauptet, ohne dass jemand gedrückt hat, behauptet eine Messung, die es
+nicht gibt. Im Protokoll steht bei einem echten Treffer
 „Globales Tastenkürzel ausgelöst".
 
 **Das Ziel ist `GetEventDispatcherTarget()`,** wie in der verbreiteten Bibliothek
