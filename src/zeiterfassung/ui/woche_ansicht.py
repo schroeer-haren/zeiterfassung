@@ -284,9 +284,11 @@ class WochenAnsicht(QWidget):
         self.bloecke: list[_TagesBlock] = []
         for _ in range(TAGE_PRO_WOCHE):
             block = _TagesBlock()
-            # Doppelklick und Eingabetaste tun dasselbe wie in der Tagesansicht.
-            for signal in (block.tabelle.doubleClicked, block.tabelle.itemActivated):
-                signal.connect(lambda *_, b=block: self._doppelklick(b))
+            # Nur ``itemActivated``, wie in der Tagesansicht: Der Doppelklick meldet
+            # auf macOS beide Signale nacheinander. Der erste Aufruf öffnet den
+            # Dialog, der beim Speichern die Tabellen neu aufbaut — der zweite liefe
+            # danach und öffnete einen zweiten Eintrag.
+            block.tabelle.itemActivated.connect(lambda *_, b=block: self._doppelklick(b))
             layout.addWidget(block)
             self.bloecke.append(block)
         layout.addStretch()
@@ -361,13 +363,25 @@ class WochenAnsicht(QWidget):
         return projekte
 
     def _gleiche_spaltenbreiten_an(self) -> None:
-        """Gibt allen Tagen dieselben Spaltenbreiten — sonst stünden sie versetzt."""
+        """Gibt allen Tagen dieselben Spaltenbreiten — sonst stünden sie versetzt.
+
+        ``resizeColumnsToContents`` setzt **jede** Spalte auf ihre Inhaltsbreite,
+        auch die letzte — die soll aber den Rest der Breite einnehmen. Der
+        Stretch-Modus zieht sie erst beim nächsten echten Größenwechsel des Kopfes
+        wieder nach; bleibt der aus, weil die Tabelle ihre Größe behält, klaffte
+        rechts eine Lücke. Deshalb wird er danach erneut gesetzt: Das zieht die
+        Spalte sofort nach.
+        """
         for block in self.bloecke:
             block.tabelle.resizeColumnsToContents()
         for spalte in range(len(SPALTEN) - 1):
             breite = max(block.tabelle.columnWidth(spalte) for block in self.bloecke)
             for block in self.bloecke:
                 block.tabelle.setColumnWidth(spalte, breite)
+        for block in self.bloecke:
+            block.tabelle.horizontalHeader().setSectionResizeMode(
+                len(SPALTEN) - 1, QHeaderView.ResizeMode.Stretch
+            )
 
     def _aktualisiere_summen(
         self, werte: Sequence[TagesWert], von: date, bis: date
