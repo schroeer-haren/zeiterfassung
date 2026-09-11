@@ -43,6 +43,11 @@ class AppSignale(QObject):
     #: Rückmeldung des Hotkey-Dienstes: Grund und Meldung für die Oberfläche.
     hotkey_status_geaendert = Signal(str, str)
 
+    #: Jemand nimmt gerade ein Tastenkürzel auf und braucht die Tasten für sich.
+    #: Solange das gilt, ist das systemweite Kürzel außer Betrieb — sonst löst
+    #: genau die Kombination aus, die der Nutzer gerade drückt.
+    hotkey_ausgesetzt = Signal(bool)
+
     #: Der Autostart-Wunsch hat sich geändert.
     autostart_geaendert = Signal(bool)
 

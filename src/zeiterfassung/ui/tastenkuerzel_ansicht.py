@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
-    QKeySequenceEdit,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -31,6 +30,7 @@ from zeiterfassung.services.tastenkuerzel import (
     setze_zurueck,
     speichere_kuerzel,
 )
+from zeiterfassung.ui.widgets.kuerzel_eingabe import KuerzelEingabe
 
 
 def als_anzeigetext(sequenz: str) -> str:
@@ -52,7 +52,7 @@ class TastenkuerzelAnsicht(QWidget):
     def __init__(self, kontext: Kontext, parent: QWidget | None = None):
         super().__init__(parent)
         self.kontext = kontext
-        self._felder: dict[str, QKeySequenceEdit] = {}
+        self._felder: dict[str, KuerzelEingabe] = {}
 
         layout = QVBoxLayout(self)
 
@@ -115,14 +115,39 @@ class TastenkuerzelAnsicht(QWidget):
 
             self.tabelle.setItem(zeile, 1, QTableWidgetItem(definition.beschreibung))
 
-            feld = QKeySequenceEdit(QKeySequence(aktuell[definition.kennung]))
+            feld = KuerzelEingabe(QKeySequence(aktuell[definition.kennung]))
             # Standardkürzel als Hinweis, falls jemand zurücksetzen möchte.
             feld.setToolTip(f"Vorgabe: {als_anzeigetext(definition.standard)}")
             feld.setClearButtonEnabled(True)
+            # Solange aufgenommen wird, ist das systemweite Kürzel außer Betrieb.
+            # Sonst löst die Kombination aus, die gerade gedrückt wird.
+            feld.aufnahme.connect(self.kontext.bus.hotkey_ausgesetzt.emit)
+            feld.keySequenceChanged.connect(self._markiere_konflikte)
             self._felder[definition.kennung] = feld
             self.tabelle.setCellWidget(zeile, 2, feld)
 
         self.tabelle.resizeRowsToContents()
+        self._markiere_konflikte()
+
+    def _markiere_konflikte(self) -> None:
+        """Rahmt Felder rot ein, deren Kürzel ein anderes wiederholt.
+
+        Zwei Aktionen mit derselben Kombination sind keine Kleinigkeit: Qt führt
+        nur eine aus, und welche das ist, hängt an der Reihenfolge. Bisher fiel das
+        erst beim Speichern auf, mit einer Meldung — rot sieht man es beim Tippen.
+
+        Rot werden **beide** Felder. Wer nur eines markiert, lässt offen, mit
+        welchem es sich stößt.
+        """
+        gesammelt = self._gesammelte_kuerzel()
+
+        anzahl: dict[str, int] = {}
+        for sequenz in gesammelt.values():
+            if sequenz:
+                anzahl[sequenz] = anzahl.get(sequenz, 0) + 1
+
+        for kennung, feld in self._felder.items():
+            feld.markiere_konflikt(bool(gesammelt[kennung]) and anzahl[gesammelt[kennung]] > 1)
 
     # -- Speichern ------------------------------------------------------------
 

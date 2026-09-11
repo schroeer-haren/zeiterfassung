@@ -317,6 +317,10 @@ class HotkeyDienst(QObject):
         # nämlich im GUI-Thread, und überlebt keine Sekunde länger als nötig.
         self._bruecke = _Bruecke(bus, self)
         self._backend = None
+        #: Das zuletzt gültig gesetzte Kürzel. Wird gebraucht, um es nach einem
+        #: Aussetzen wieder anzumelden.
+        self._sequenz = ""
+        self._ausgesetzt = False
         self._status = HotkeyStatus(
             aktiv=False,
             meldung="Noch kein globales Tastenkürzel gesetzt.",
@@ -339,6 +343,7 @@ class HotkeyDienst(QObject):
         self._stoppe_listener()
 
         if not sequenz or not sequenz.strip():
+            self._sequenz = ""
             self._status = HotkeyStatus(
                 aktiv=False,
                 meldung="Kein globales Tastenkürzel belegt.",
@@ -387,12 +392,38 @@ class HotkeyDienst(QObject):
             sequenz,
             type(self._backend).__name__,
         )
+        self._sequenz = sequenz
         self._status = HotkeyStatus(
             aktiv=True,
             meldung=f"Globales Tastenkürzel: {als_tastenfolge(sequenz)}",
             grund=GRUND_OK,
         )
         return self._status
+
+    def aussetzen(self, aktiv: bool) -> None:
+        """Nimmt das Kürzel vorübergehend außer Betrieb — die Einstellung bleibt.
+
+        **Warum das nötig ist.** Wer in den Einstellungen ein neues Kürzel
+        aufnimmt und dabei dieselbe Kombination drückt, die gerade gilt, löst sie
+        damit aus: Das Fenster kommt nach vorn und springt auf „Heute", mitten in
+        der Aufnahme. Solange aufgenommen wird, ist das Kürzel deshalb abgemeldet.
+
+        Der Status bleibt dabei unangetastet. „Kein Tastenkürzel belegt" anzuzeigen
+        wäre falsch — die Einstellung gilt ja weiter, sie ruht nur.
+        """
+        if aktiv:
+            if self._ausgesetzt:
+                return
+            self._ausgesetzt = True
+            self._stoppe_listener()
+            _LOG.info("Das Tastenkürzel ist außer Betrieb, solange aufgenommen wird.")
+            return
+
+        if not self._ausgesetzt:
+            return
+        self._ausgesetzt = False
+        if self._sequenz:
+            self.setze(self._sequenz)
 
     def beenden(self) -> None:
         """Stoppt den Listener.

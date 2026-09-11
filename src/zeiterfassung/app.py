@@ -237,6 +237,9 @@ def main() -> int:
     # Tastatur-Listener darf den Start nicht verzögern.
     QTimer.singleShot(0, lambda: setze_hotkey(einstellungen.lade_globalen_hotkey(kontext.conn)))
     kontext.bus.globaler_hotkey_geaendert.connect(setze_hotkey)
+    # Während jemand ein Kürzel aufnimmt, ist das systemweite außer Betrieb —
+    # sonst löst die gerade gedrückte Kombination aus, mitten in der Aufnahme.
+    kontext.bus.hotkey_ausgesetzt.connect(hotkey.aussetzen)
 
     app.aboutToQuit.connect(hotkey.beenden)
     app.aboutToQuit.connect(tray.beenden)

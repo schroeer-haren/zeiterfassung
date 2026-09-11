@@ -44,6 +44,28 @@ def setze_einrichtungsmarke(datenordner: Path) -> None:
 
 
 @pytest.fixture
+def ohne_einzelinstanzsperre(monkeypatch):
+    """Umgeht die Sperre für die Einzelinstanz.
+
+    **Ohne diese Zeile hängt die Suite.** ``app.main()`` prüft, ob die Anwendung
+    schon läuft, und zeigt sonst einen modalen Dialog — er wartet auf eine
+    Antwort, die niemand geben kann. Beim Entwickeln läuft die Anwendung aber
+    fast immer, und dann bleibt der Testlauf für immer stehen.
+
+    Das Tückische daran: Der Hänger trifft die Testdatei, die ``main()``
+    aufruft — die Ursache steht aber in der laufenden Anwendung. Gesucht wurde
+    deshalb schon mehrfach an der falschen Stelle. Alle Dateien, die ``main()``
+    wirklich ausführen, brauchen diese Fixture.
+
+    Ein Wahrheitswert, kein ``None``: ``main()`` bricht ab, wenn die Sperre
+    ``None`` ist — das bedeutet dort „es läuft schon eine Instanz".
+    """
+    from zeiterfassung import app as app_mod
+
+    monkeypatch.setattr(app_mod, "_sichere_einzelinstanz", lambda: object())
+
+
+@pytest.fixture
 def einrichtung_abgeschlossen(tmp_path):
     """Entschärft den zurückgelassenen Zeitgeber nach dem Test.
 

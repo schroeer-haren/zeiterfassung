@@ -120,3 +120,4 @@ class TestPruefung:
 
     def test_unlesbare_sequenz_wird_erkannt(self):
         assert pruefe_kuerzel("eintrag.neu", "Ctrl+Nonsense", {}) is not None
+

@@ -385,3 +385,67 @@ class TestAnzeigeDerKombination:
             f"die Meldung zeigt {status.meldung!r} statt der Taste des Systems "
             f"({erwartet!r})"
         )
+
+
+class TestAussetzen:
+    """Das Kürzel vorübergehend außer Betrieb nehmen.
+
+    Gemeldet war: Wer in den Einstellungen ein neues Kürzel aufnehmen will und
+    dabei dieselbe Kombination drückt, die gerade gilt, **löst sie aus** — das
+    Fenster kommt nach vorn und springt auf „Heute", mitten in der Aufnahme.
+
+    Ausgesetzt heißt: nicht abgemeldet für immer, sondern nur so lange, wie
+    jemand eine Kombination aufnimmt. Danach gilt sie wieder.
+    """
+
+    @pytest.fixture
+    def backend(self, monkeypatch):
+        from zeiterfassung.system import hotkey as modul
+
+        class ScheinBackend:
+            def __init__(self):
+                self.gestartet = []
+                self.gestoppt = 0
+
+            def starte(self, sequenz, ausgeloest):
+                self.gestartet.append(sequenz)
+                return None
+
+            def stoppe(self):
+                self.gestoppt += 1
+
+        schein = ScheinBackend()
+        monkeypatch.setattr(modul, "backend_fuer", lambda *a, **k: schein)
+        return schein
+
+    def test_aussetzen_nimmt_das_kuerzel_ausser_betrieb(self, backend):
+        dienst = HotkeyDienst(AppSignale())
+        dienst.setze("Ctrl+Alt+T")
+        assert len(backend.gestartet) == 1
+
+        dienst.aussetzen(True)
+
+        assert backend.gestoppt == 1, "das Kürzel ist nicht außer Betrieb gegangen"
+        assert dienst.status.aktiv is True, (
+            "der Status darf sich nicht ändern — die Einstellung gilt weiter"
+        )
+
+    def test_nach_dem_aussetzen_gilt_es_wieder(self, backend):
+        dienst = HotkeyDienst(AppSignale())
+        dienst.setze("Ctrl+Alt+T")
+
+        dienst.aussetzen(True)
+        dienst.aussetzen(False)
+
+        assert backend.gestartet == ["Ctrl+Alt+T", "Ctrl+Alt+T"], (
+            "dieselbe Kombination muss danach wieder angemeldet sein"
+        )
+
+    def test_ohne_kuerzel_ist_das_aussetzen_harmlos(self, backend):
+        dienst = HotkeyDienst(AppSignale())
+
+        dienst.aussetzen(True)
+        dienst.aussetzen(False)
+
+        assert backend.gestartet == []
+        assert dienst.status.grund == "kein_kuerzel"

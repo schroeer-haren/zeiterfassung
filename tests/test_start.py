@@ -18,11 +18,16 @@ import pytest
 # Ohne Bildschirm — es geht um den Ablauf, nicht um die Darstellung.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-# Diese Datei führt ``app.main()`` wirklich aus. Das hinterlässt ein offenes
-# Fenster samt Zeitgeber, der 400 ms später die Einrichtung öffnen will — siehe
-# ``conftest.setze_einrichtungsmarke``. Ohne die Entschärfung stürzt das den
-# nächsten Test in einen Hänger, der mit dieser Datei nichts zu tun hat.
-pytestmark = pytest.mark.usefixtures("einrichtung_abgeschlossen")
+# Diese Datei führt ``app.main()`` wirklich aus. Zwei Fallen hängen daran, beide
+# in conftest erklärt: die Sperre der Einzelinstanz (sonst wartet der Lauf auf
+# einen Dialog, den niemand beantwortet) und der zurückgelassene Zeitgeber der
+# Einrichtung (der sonst eine spätere Testdatei in einen Hänger stürzt).
+#
+# Beide in **einer** Zuweisung: Eine zweite ``pytestmark``-Zeile ersetzt die
+# erste, und der Schutz wäre still verloren.
+pytestmark = pytest.mark.usefixtures(
+    "ohne_einzelinstanzsperre", "einrichtung_abgeschlossen"
+)
 
 
 @pytest.fixture
@@ -36,26 +41,6 @@ def umgebung(tmp_path, monkeypatch):
 
     monkeypatch.setattr(app_mod, "effektives_datenverzeichnis", lambda _cfg: tmp_path)
     return tmp_path
-
-
-@pytest.fixture(autouse=True)
-def keine_einzelinstanz(monkeypatch):
-    """Umgeht die Sperre für die Einzelinstanz.
-
-    **Ohne diese Zeile hängt die Testsuite.** ``main()`` prüft, ob die Anwendung
-    schon läuft, und zeigt sonst einen modalen Dialog. Während einer laufenden
-    Anwendung — und die läuft beim Entwickeln ja — wartet der Test dann für immer
-    auf eine Antwort, die niemand geben kann. Genau das ist passiert: Zwei
-    Testläufe standen über eine Stunde.
-
-    Die Sperre selbst wird in ``test_einzelinstanz`` geprüft; hier geht es nur um
-    den Ablauf des Starts.
-    """
-    from zeiterfassung import app as app_mod
-
-    # Ein Wahrheitswert, kein None: ``main()`` bricht ab, wenn die Sperre None ist —
-    # das bedeutet dort „es läuft schon eine Instanz".
-    monkeypatch.setattr(app_mod, "_sichere_einzelinstanz", lambda: object())
 
 
 @pytest.fixture(autouse=True)

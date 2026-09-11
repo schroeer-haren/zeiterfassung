@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QKeySequenceEdit,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -33,6 +32,7 @@ from zeiterfassung.services import einstellungen
 from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
+from zeiterfassung.ui.widgets.kuerzel_eingabe import KuerzelEingabe
 
 
 def _begrenze_auf_inhalt(feld, breitester_text: str) -> None:
@@ -193,12 +193,16 @@ class EinstellungenAnsicht(QWidget):
         formular = QFormLayout(gruppe)
 
         hotkey_zeile = QHBoxLayout()
-        self.feld_hotkey = QKeySequenceEdit()
+        self.feld_hotkey = KuerzelEingabe()
         self.feld_hotkey.setClearButtonEnabled(True)
         self.feld_hotkey.setToolTip(
             "Systemweit gültig: holt die Zeiterfassung nach vorn und zeigt den "
             "heutigen Tag. Leer lassen, wenn kein globales Kürzel gewünscht ist."
         )
+        # Solange hier aufgenommen wird, ist das Kürzel außer Betrieb. Sonst löst
+        # die Kombination aus, die gerade gedrückt wird — und das Fenster springt
+        # mitten in der Aufnahme auf „Heute".
+        self.feld_hotkey.aufnahme.connect(self.kontext.bus.hotkey_ausgesetzt.emit)
         hotkey_zeile.addWidget(self.feld_hotkey)
 
         knopf_hotkey = QPushButton("Übernehmen")
