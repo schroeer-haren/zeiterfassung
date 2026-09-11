@@ -359,6 +359,14 @@ class HotkeyDienst(QObject):
             self._status = HotkeyStatus(aktiv=False, meldung=meldung, grund=GRUND_FEHLER)
             return self._status
 
+        # Auch der Erfolg wird protokolliert. Ohne diese Zeile ließe sich im
+        # Nachhinein nicht unterscheiden, ob ein Kürzel nicht auslöst, weil die
+        # Anmeldung scheiterte, oder weil sie nie versucht wurde.
+        _LOG.info(
+            "Globales Tastenkürzel gesetzt: %s über %s",
+            sequenz,
+            type(self._backend).__name__,
+        )
         self._status = HotkeyStatus(
             aktiv=True,
             meldung=f"Globales Tastenkürzel: {sequenz}",

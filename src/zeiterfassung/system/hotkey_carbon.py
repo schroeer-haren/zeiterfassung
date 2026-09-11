@@ -360,6 +360,9 @@ class CarbonHotkey:
                 "Programm belegt — bitte eine andere Kombination wählen."
             )
         self._ref = ref
+        _LOG.info(
+            "Tastenkürzel bei macOS angemeldet: Code %d, Merkmale 0x%04X", code, merkmale
+        )
         return None
 
     def stoppe(self) -> None:

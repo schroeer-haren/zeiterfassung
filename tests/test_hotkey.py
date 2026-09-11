@@ -281,3 +281,32 @@ class TestThreadGrenze:
 
         assert ergebnis.returncode == 0, ergebnis.stderr
         assert ergebnis.stdout.strip() == "False"
+
+
+class TestProtokoll:
+    """Der Erfolg wird protokolliert, nicht nur der Fehler.
+
+    Beim gemeldeten Fehler „das Kürzel löst nicht aus" war aus dem Protokoll
+    nicht zu ersehen, ob die Anmeldung überhaupt versucht wurde. Eine Zeile beim
+    Erfolg macht den Unterschied zwischen „scheiterte" und „fand nie statt".
+    """
+
+    def test_ein_gesetztes_kuerzel_wird_protokolliert(self, caplog, monkeypatch):
+        from zeiterfassung.system import hotkey as modul
+
+        class ScheinBackend:
+            def starte(self, sequenz, ausgeloest):
+                return None
+
+            def stoppe(self):
+                pass
+
+        monkeypatch.setattr(modul, "backend_fuer", lambda *a, **k: ScheinBackend())
+        dienst = HotkeyDienst(AppSignale())
+        with caplog.at_level("INFO"):
+            status = dienst.setze("Ctrl+Alt+T")
+
+        assert status.aktiv is True
+        assert any("Ctrl+Alt+T" in satz.message for satz in caplog.records), (
+            "das gesetzte Kürzel steht nicht im Protokoll"
+        )
