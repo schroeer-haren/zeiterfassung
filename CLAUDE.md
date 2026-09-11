@@ -112,6 +112,15 @@ gelöscht werden, sonst mischt SQLite alte Transaktionen ein.
 Qt-Methode aufrufen — immer `QMetaObject.invokeMethod(..., Qt.ConnectionType.QueuedConnection)`
 mit einem parameterlosen Slot.
 
+**Auf macOS läuft der Hotkey über Quartz, nicht über pynput.** Das war ein
+gemeldeter Fehler: pynput meldete „ok", löste aber nie aus. Die Ursache war, dass
+die Modifikatortasten dort nicht als eigene Ereignisse ankommen — ein Beobachter,
+der jede Taste protokolliert, sieht bei `⌘⌥T` nur das Zeichen `†` und zweimal einen
+leeren Tastencode. Der Quartz-Beobachter liest die Modifikatortasten stattdessen aus
+den Merkmalen des Ereignisses. Wer hier etwas ändert, sollte nachmessen:
+`werkzeuge/durchlauf.py` und ein Test mit `osascript` zeigen sofort, ob es noch
+auslöst. Windows und Linux behalten pynput.
+
 **`QApplication.setQuitOnLastWindowClosed(False)`** ist gesetzt: Das Schließen des
 Fensters legt es in den Tray. Beendet wird über `Hauptfenster.beenden()`.
 
