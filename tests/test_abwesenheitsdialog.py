@@ -15,6 +15,8 @@ from datetime import date
 
 import pytest
 
+from PySide6.QtCore import QPoint
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 MONTAG = date(2026, 9, 7)
@@ -208,3 +210,58 @@ class TestAuswirkungAufDasSoll:
         halb = tagessoll(arbeitszeit, MONTAG, feiertage=kontext.feiertage, abwesenheiten=abwesenheiten)
 
         assert halb == voll // 2
+
+
+class TestKnopfzeile:
+    """Der Entfernen-Knopf gehört in dieselbe Zeile, links unten.
+
+    Gemeldet war: Er stand in einer eigenen Zeile **über** Speichern und
+    Abbrechen. Das liest sich wie ein Formularfeld, nicht wie eine Aktion, und
+    die Zeile darunter wirkt dadurch abgeschnitten.
+    """
+
+    @pytest.fixture
+    def mit_abwesenheit(self, kontext):
+        from zeiterfassung.db import repo_abwesenheiten
+        from zeiterfassung.domain.modelle import Abwesenheit
+        from zeiterfassung.konstanten import AbwesenheitsArt
+        from zeiterfassung.ui.dialog_abwesenheit import AbwesenheitDialog
+
+        repo_abwesenheiten.anlegen(
+            kontext.conn, Abwesenheit(datum=MONTAG, art=AbwesenheitsArt.URLAUB)
+        )
+        d = AbwesenheitDialog(kontext, datum=MONTAG)
+        d.show()
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.processEvents()
+        yield d
+        d.close()
+        d.deleteLater()
+
+    def test_er_steht_links_und_in_derselben_zeile(self, mit_abwesenheit):
+        dialog = mit_abwesenheit
+        # Über den Text gesucht: Die Knöpfe tragen eigenen Text, sie sind keine
+        # Standardknöpfe der Box — ``button(Cancel)`` fände nichts.
+        abbrechen = next(
+            k for k in dialog.knopfleiste.buttons() if k.text() == "Abbrechen"
+        )
+
+        entfernen = dialog.knopf_entfernen
+        assert entfernen.isVisible(), "ohne sichtbaren Knopf prüft der Test nichts"
+
+        # In ein gemeinsames Koordinatensystem umrechnen: Die beiden Knöpfe haben
+        # verschiedene Elternteile — ``entfernen`` hängt am Dialog, ``abbrechen``
+        # an der Knopfleiste. Ihre ``x()``/``y()`` sind also nicht vergleichbar.
+        von_entfernen = entfernen.mapTo(dialog, QPoint(0, 0))
+        von_abbrechen = abbrechen.mapTo(dialog, QPoint(0, 0))
+
+        assert von_entfernen.x() < von_abbrechen.x(), (
+            f"Entfernen steht bei {von_entfernen.x()} px, "
+            f"Abbrechen bei {von_abbrechen.x()} px"
+        )
+        # Dieselbe Zeile: Die senkrechte Mitte darf sich kaum unterscheiden.
+        assert abs(von_entfernen.y() - von_abbrechen.y()) <= 6, (
+            f"Entfernen sitzt auf {von_entfernen.y()} px, Abbrechen auf "
+            f"{von_abbrechen.y()} px — das sind zwei Zeilen"
+        )

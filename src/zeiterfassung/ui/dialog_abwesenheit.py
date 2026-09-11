@@ -105,6 +105,16 @@ class AbwesenheitDialog(QDialog):
 
         layout.addLayout(formular)
 
+        self.knopfleiste = QDialogButtonBox()
+        self.knopfleiste.addButton("Speichern", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.knopfleiste.addButton("Abbrechen", QDialogButtonBox.ButtonRole.RejectRole)
+        self.knopfleiste.accepted.connect(self._speichere)
+        self.knopfleiste.rejected.connect(self.reject)
+
+        # Eine Zeile, nicht zwei: „Entfernen" steht links, abgesetzt von
+        # Speichern und Abbrechen. In einer eigenen Zeile darüber läse es sich
+        # wie ein Formularfeld statt wie eine Aktion — und die Knopfzeile darunter
+        # wirkte abgeschnitten.
         zeile = QHBoxLayout()
         self.knopf_entfernen = QPushButton("Abwesenheit entfernen")
         self.knopf_entfernen.clicked.connect(self._entferne)
@@ -112,14 +122,8 @@ class AbwesenheitDialog(QDialog):
         self.knopf_entfernen.setVisible(self._vorhanden is not None)
         zeile.addWidget(self.knopf_entfernen)
         zeile.addStretch()
+        zeile.addWidget(self.knopfleiste)
         layout.addLayout(zeile)
-
-        knoepfe = QDialogButtonBox()
-        knoepfe.addButton("Speichern", QDialogButtonBox.ButtonRole.AcceptRole)
-        knoepfe.addButton("Abbrechen", QDialogButtonBox.ButtonRole.RejectRole)
-        knoepfe.accepted.connect(self._speichere)
-        knoepfe.rejected.connect(self.reject)
-        layout.addWidget(knoepfe)
 
     def _lade_vorhandene(self) -> Abwesenheit | None:
         """Die Abwesenheit dieses Tages, falls es eine gibt.
