@@ -39,6 +39,9 @@ class TagAnsicht(QWidget):
         super().__init__(parent)
         self.kontext = kontext
         self._datum = date.today()
+        #: Merkt sich die markierte Zeile, damit sie nach einem Neuaufbau erhalten
+        #: bleibt — sonst springt die Auswahl bei jeder Änderung nach oben.
+        self._zuletzt_gewaehlt = 0
 
         layout = QVBoxLayout(self)
         layout.addLayout(self._baue_kopfzeile())
@@ -50,6 +53,7 @@ class TagAnsicht(QWidget):
         self.kontext.bus.einstellungen_geaendert.connect(self.aktualisieren)
         self.kontext.bus.daten_neu_geladen.connect(self.aktualisieren)
 
+        self._ordne_tabulatorreihenfolge()
         self.aktualisieren()
 
     # -- Aufbau ---------------------------------------------------------------
@@ -60,15 +64,15 @@ class TagAnsicht(QWidget):
         self.knopf_zurueck = QPushButton("◀")
         self.knopf_zurueck.setFixedWidth(40)
         self.knopf_zurueck.setToolTip("Vorheriger Tag")
-        self.knopf_zurueck.clicked.connect(lambda: self._verschiebe(-1))
+        self.knopf_zurueck.clicked.connect(lambda: self.verschiebe_tag(-1))
 
         self.knopf_heute = QPushButton("Heute")
-        self.knopf_heute.clicked.connect(self._zeige_heute)
+        self.knopf_heute.clicked.connect(self.zeige_heute)
 
         self.knopf_vor = QPushButton("▶")
         self.knopf_vor.setFixedWidth(40)
         self.knopf_vor.setToolTip("Nächster Tag")
-        self.knopf_vor.clicked.connect(lambda: self._verschiebe(1))
+        self.knopf_vor.clicked.connect(lambda: self.verschiebe_tag(1))
 
         self.anzeige_datum = QLabel()
         schrift = self.anzeige_datum.font()
@@ -94,12 +98,24 @@ class TagAnsicht(QWidget):
     def _baue_tabelle(self) -> QTableWidget:
         self.tabelle = QTableWidget(0, len(self.SPALTEN))
         self.tabelle.setHorizontalHeaderLabels(self.SPALTEN)
-        self.tabelle.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.tabelle.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+
+        # Bedienung wie in einer Tabellenkalkulation: Pfeiltasten wandern von Zelle
+        # zu Zelle, die Tabulatortaste springt weiter und am Ende der Tabelle zum
+        # nächsten Bedienelement, mit Umschalt+Pfeil lässt sich ein Bereich
+        # markieren. Bearbeitet wird trotzdem im Dialog — die Tabelle selbst bleibt
+        # schreibgeschützt, damit eine halb getippte Zeile die Daten nicht verändert.
+        self.tabelle.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.tabelle.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tabelle.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabelle.setTabKeyNavigation(True)
+        self.tabelle.setAlternatingRowColors(True)
         self.tabelle.verticalHeader().setVisible(False)
-        self.tabelle.doubleClicked.connect(self._bearbeite)
+
+        # Doppelklick und Eingabetaste bewirken dasselbe.
+        self.tabelle.doubleClicked.connect(self.bearbeite_eintrag)
+        self.tabelle.itemActivated.connect(self.bearbeite_eintrag)
         self.tabelle.itemSelectionChanged.connect(self._aktualisiere_knoepfe)
+        self.tabelle.setAccessibleName("Zeiteinträge des Tages")
 
         kopf = self.tabelle.horizontalHeader()
         for spalte in range(len(self.SPALTEN) - 1):
@@ -113,13 +129,13 @@ class TagAnsicht(QWidget):
 
         self.knopf_neu = QPushButton("Eintrag hinzufügen")
         self.knopf_neu.setDefault(True)
-        self.knopf_neu.clicked.connect(self._neu)
+        self.knopf_neu.clicked.connect(self.neuer_eintrag)
 
         self.knopf_bearbeiten = QPushButton("Bearbeiten")
-        self.knopf_bearbeiten.clicked.connect(self._bearbeite)
+        self.knopf_bearbeiten.clicked.connect(self.bearbeite_eintrag)
 
         self.knopf_loeschen = QPushButton("Löschen")
-        self.knopf_loeschen.clicked.connect(self._loesche)
+        self.knopf_loeschen.clicked.connect(self.loesche_eintrag)
 
         zeile.addWidget(self.knopf_neu)
         zeile.addWidget(self.knopf_bearbeiten)
@@ -127,10 +143,23 @@ class TagAnsicht(QWidget):
         zeile.addStretch()
 
         self.hinweis_abwesenheit = QLabel()
-        self.hinweis_abwesenheit.setStyleSheet("color: #B45309; font-weight: 600;")
+        self.hinweis_abwesenheit.setWordWrap(True)
         zeile.addWidget(self.hinweis_abwesenheit)
 
         return zeile
+
+    def _ordne_tabulatorreihenfolge(self) -> None:
+        """Legt die Reihenfolge für die Tabulatortaste fest.
+
+        Das muss **nach** dem Aufbau des Layouts geschehen: Vorher gehören die
+        Bedienelemente noch zu keinem Fenster, und Qt lehnt die Anordnung ab.
+        """
+        QWidget.setTabOrder(self.knopf_zurueck, self.knopf_heute)
+        QWidget.setTabOrder(self.knopf_heute, self.knopf_vor)
+        QWidget.setTabOrder(self.knopf_vor, self.tabelle)
+        QWidget.setTabOrder(self.tabelle, self.knopf_neu)
+        QWidget.setTabOrder(self.knopf_neu, self.knopf_bearbeiten)
+        QWidget.setTabOrder(self.knopf_bearbeiten, self.knopf_loeschen)
 
     # -- Daten ----------------------------------------------------------------
 
@@ -143,11 +172,11 @@ class TagAnsicht(QWidget):
         self.kontext.bus.status_meldung.emit(f"Tag gewechselt: {formatiere_datum(datum, True)}", 5000)
         self.aktualisieren()
 
-    def _verschiebe(self, tage: int) -> None:
+    def verschiebe_tag(self, tage: int) -> None:
         self._datum += timedelta(days=tage)
         self.aktualisieren()
 
-    def _zeige_heute(self) -> None:
+    def zeige_heute(self) -> None:
         self._datum = date.today()
         self.aktualisieren()
 
@@ -185,6 +214,13 @@ class TagAnsicht(QWidget):
             self.tabelle.setItem(zeile, 3, projekt_item)
 
             self.tabelle.setItem(zeile, 4, QTableWidgetItem(eintrag.notiz))
+
+        # Nach dem Neuaufbau die Zeile wieder markieren, die vorher markiert war —
+        # sonst springt die Auswahl bei jeder Änderung an den Anfang.
+        if eintraege:
+            zeile = min(self._zuletzt_gewaehlt, len(eintraege) - 1)
+            self.tabelle.setCurrentCell(zeile, max(0, self.tabelle.currentColumn()))
+        self._zuletzt_gewaehlt = max(0, self.tabelle.currentRow())
 
     def _aktualisiere_summen(self, eintraege: list[Zeiteintrag]) -> None:
         from zeiterfassung.domain.modelle import TagesWert
@@ -241,12 +277,12 @@ class TagAnsicht(QWidget):
 
     # -- Aktionen -------------------------------------------------------------
 
-    def _neu(self) -> None:
+    def neuer_eintrag(self) -> None:
         dialog = EintragDialog(self.kontext, datum=self._datum, parent=self)
         dialog.exec()
         self.aktualisieren()
 
-    def _bearbeite(self) -> None:
+    def bearbeite_eintrag(self) -> None:
         eintrag = self._gewaehlter_eintrag()
         if eintrag is None:
             return
@@ -254,7 +290,7 @@ class TagAnsicht(QWidget):
         dialog.exec()
         self.aktualisieren()
 
-    def _loesche(self) -> None:
+    def loesche_eintrag(self) -> None:
         eintrag = self._gewaehlter_eintrag()
         if eintrag is None or eintrag.id is None:
             return

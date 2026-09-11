@@ -17,9 +17,11 @@ from PySide6.QtWidgets import (
 
 from zeiterfassung.konstanten import APP_NAME
 from zeiterfassung.services.kontext import Kontext
+from zeiterfassung.services.tastenkuerzel import STANDARD_KUERZEL, lade_kuerzel
 from zeiterfassung.ui.einstellungen_ansicht import EinstellungenAnsicht
 from zeiterfassung.ui.projekt_ansicht import ProjektAnsicht
 from zeiterfassung.ui.tag_ansicht import TagAnsicht
+from zeiterfassung.ui.tastenkuerzel_ansicht import TastenkuerzelAnsicht
 
 
 class Platzhalter(QWidget):
@@ -46,7 +48,7 @@ class Platzhalter(QWidget):
 
 
 class Hauptfenster(QMainWindow):
-    """Fenster mit den Reitern: Heute, Woche, Projekte, Statistik, Einstellungen."""
+    """Fenster mit den Reitern und allen Aktionen der Anwendung."""
 
     def __init__(
         self,
@@ -58,8 +60,11 @@ class Hauptfenster(QMainWindow):
     ):
         super().__init__(parent)
         self.kontext = kontext
+        self.bus = kontext.bus
         self.log_pfad = log_pfad
         self._systempalette = systempalette
+        #: Alle Aktionen, nach Kennung — die Kürzel werden zentral zugewiesen.
+        self.aktionen: dict[str, QAction] = {}
         #: Wenn die Anwendung wirklich beendet werden soll, nicht nur das Fenster
         #: geschlossen — das Setzen dieser Marke erlaubt das Schließen.
         self._beenden_erlaubt = False
@@ -73,6 +78,7 @@ class Hauptfenster(QMainWindow):
         self.setCentralWidget(self.reiter)
 
         self._baue_reiter()
+        self._baue_aktionen()
         self._baue_menue()
         self._baue_statusleiste()
         self._verbinde_signale()
@@ -82,34 +88,97 @@ class Hauptfenster(QMainWindow):
     def _baue_reiter(self) -> None:
         self.tag_ansicht = TagAnsicht(self.kontext)
         self.projekt_ansicht = ProjektAnsicht(self.kontext)
+        self.statistik_ansicht = Platzhalter("Statistik", "Auswertungen über Zeiträume")
         self.einstellungen_ansicht = EinstellungenAnsicht(self.kontext)
+        self.tastenkuerzel_ansicht = TastenkuerzelAnsicht(self.kontext)
 
         self.reiter.addTab(self.tag_ansicht, "Heute")
-        self.reiter.addTab(
-            Platzhalter("Woche", "Alle Tage der Woche im Überblick"), "Woche"
-        )
+        self.reiter.addTab(Platzhalter("Woche", "Alle Tage der Woche"), "Woche")
         self.reiter.addTab(self.projekt_ansicht, "Projekte")
-        self.reiter.addTab(
-            Platzhalter("Statistik", "Auswertungen über Zeiträume"), "Statistik"
-        )
+        self.reiter.addTab(self.statistik_ansicht, "Statistik")
         self.reiter.addTab(self.einstellungen_ansicht, "Einstellungen")
+        self.reiter.addTab(self.tastenkuerzel_ansicht, "Tastenkürzel")
+
+    def _baue_aktionen(self) -> None:
+        """Legt für jede Aktion ein QAction-Objekt an.
+
+        Die Aktionen werden am Fenster registriert, damit ihre Kürzel im ganzen
+        Fenster greifen — auch wenn der Fokus gerade in einer Tabelle liegt.
+        """
+        zuordnung = {
+            "eintrag.neu": self.tag_ansicht.neuer_eintrag,
+            "eintrag.bearbeiten": self.tag_ansicht.bearbeite_eintrag,
+            "eintrag.loeschen": self.tag_ansicht.loesche_eintrag,
+            "tag.heute": self.tag_ansicht.zeige_heute,
+            "tag.zurueck": lambda: self.tag_ansicht.verschiebe_tag(-1),
+            "tag.vor": lambda: self.tag_ansicht.verschiebe_tag(1),
+            "woche.zurueck": lambda: self.tag_ansicht.verschiebe_tag(-7),
+            "woche.vor": lambda: self.tag_ansicht.verschiebe_tag(7),
+            "ansicht.heute": lambda: self.reiter.setCurrentIndex(0),
+            "ansicht.woche": lambda: self.reiter.setCurrentIndex(1),
+            "ansicht.projekte": lambda: self.reiter.setCurrentIndex(2),
+            "ansicht.statistik": lambda: self.reiter.setCurrentIndex(3),
+            "ansicht.einstellungen": lambda: self.reiter.setCurrentIndex(4),
+            "ansicht.kuerzel": lambda: self.reiter.setCurrentIndex(5),
+            "projekt.neu": self.projekt_ansicht.neues_projekt,
+            "daten.sichern": self._sichere_jetzt,
+            "datei.beenden": self.beenden,
+        }
+
+        for definition in STANDARD_KUERZEL:
+            aktion = QAction(definition.beschreibung, self)
+            # Ohne diese Angabe verschiebt macOS die Einträge in das Apfelmenü.
+            aktion.setMenuRole(QAction.MenuRole.NoRole)
+
+            handler = zuordnung.get(definition.kennung)
+            if handler is not None:
+                aktion.triggered.connect(handler)
+            else:
+                # Noch nicht belegte Aktionen sollen nicht stumm nichts tun.
+                aktion.setEnabled(False)
+            self.aktionen[definition.kennung] = aktion
+            self.addAction(aktion)
+
+    def wende_kuerzel_an(self) -> None:
+        """Setzt die gespeicherten Kürzel auf die Aktionen."""
+        gespeichert = lade_kuerzel(self.kontext.conn)
+        for kennung, aktion in self.aktionen.items():
+            sequenz = gespeichert.get(kennung, "")
+            aktion.setShortcut(QKeySequence(sequenz) if sequenz else QKeySequence())
 
     def _baue_menue(self) -> None:
-        menue_datei = self.menuBar().addMenu("&Datei")
+        datei = self.menuBar().addMenu("&Datei")
+        datei.addAction(self.aktionen["eintrag.neu"])
+        datei.addAction(self.aktionen["daten.sichern"])
+        datei.addSeparator()
+        datei.addAction(self.aktionen["datei.beenden"])
 
-        aktion_heute = QAction("Heute anzeigen", self)
-        aktion_heute.setShortcut(QKeySequence("Ctrl+Alt+T"))
-        aktion_heute.triggered.connect(self.zeige_heute)
-        menue_datei.addAction(aktion_heute)
+        bearbeiten = self.menuBar().addMenu("&Bearbeiten")
+        bearbeiten.addAction(self.aktionen["eintrag.bearbeiten"])
+        bearbeiten.addAction(self.aktionen["eintrag.loeschen"])
+        bearbeiten.addSeparator()
+        bearbeiten.addAction(self.aktionen["projekt.neu"])
 
-        menue_datei.addSeparator()
-
-        aktion_beenden = QAction("Beenden", self)
-        aktion_beenden.setShortcut(QKeySequence.StandardKey.Quit)
-        aktion_beenden.triggered.connect(self.beenden)
-        menue_datei.addAction(aktion_beenden)
+        gehen = self.menuBar().addMenu("&Gehen")
+        gehen.addAction(self.aktionen["tag.heute"])
+        gehen.addAction(self.aktionen["tag.zurueck"])
+        gehen.addAction(self.aktionen["tag.vor"])
+        gehen.addSeparator()
+        gehen.addAction(self.aktionen["woche.zurueck"])
+        gehen.addAction(self.aktionen["woche.vor"])
+        gehen.addSeparator()
+        for kennung in (
+            "ansicht.heute",
+            "ansicht.woche",
+            "ansicht.projekte",
+            "ansicht.statistik",
+            "ansicht.einstellungen",
+        ):
+            gehen.addAction(self.aktionen[kennung])
 
         menue_hilfe = self.menuBar().addMenu("&Hilfe")
+        menue_hilfe.addAction(self.aktionen["ansicht.kuerzel"])
+        menue_hilfe.addSeparator()
         aktion_log = QAction("Protokolldatei anzeigen", self)
         aktion_log.triggered.connect(self._zeige_logpfad)
         menue_hilfe.addAction(aktion_log)
@@ -118,32 +187,17 @@ class Hauptfenster(QMainWindow):
         self.statusBar().showMessage("Bereit")
 
     def _verbinde_signale(self) -> None:
-        self.kontext.bus.status_meldung.connect(self._zeige_meldung)
-        self.kontext.bus.heute_angefordert.connect(self.zeige_heute)
-        self.kontext.bus.darstellung_geaendert.connect(self.wende_darstellung_an)
-
-    def wende_darstellung_an(self, modus: str) -> None:
-        """Setzt Palette und Stylesheet passend zum gewählten Modus.
-
-        Die Systempalette wurde beim Start gemerkt — ohne sie ließe sich „Wie das
-        System" nach einem erzwungenen Modus nicht wiederherstellen.
-        """
-        from PySide6.QtWidgets import QApplication
-
-        from zeiterfassung.ui.styling import wende_darstellung_an as setze_darstellung
-
-        setze_darstellung(
-            QApplication.instance(),
-            modus,
-            systempalette=self._systempalette,
-        )
+        self.bus.status_meldung.connect(self._zeige_meldung)
+        self.bus.heute_angefordert.connect(self.zeige_heute)
+        self.bus.darstellung_geaendert.connect(self.wende_darstellung_an)
+        self.bus.tastenkuerzel_geaendert.connect(self.wende_kuerzel_an)
 
     # -- Aktionen -------------------------------------------------------------
 
     def zeige_heute(self) -> None:
         """Holt das Fenster nach vorn und wechselt auf den heutigen Tag."""
         self.reiter.setCurrentIndex(0)
-        self.tag_ansicht._zeige_heute()
+        self.tag_ansicht.zeige_heute()
         self.zeige_und_aktiviere()
 
     def zeige_und_aktiviere(self) -> None:
@@ -161,6 +215,33 @@ class Hauptfenster(QMainWindow):
 
         self._beenden_erlaubt = True
         QApplication.instance().quit()
+
+    def wende_darstellung_an(self, modus: str) -> None:
+        """Setzt Palette und Stylesheet passend zum gewählten Modus.
+
+        Die Systempalette wurde beim Start gemerkt — ohne sie ließe sich „Wie das
+        System" nach einem erzwungenen Modus nicht wiederherstellen.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        from zeiterfassung.ui.styling import wende_darstellung_an as setze_darstellung
+
+        setze_darstellung(
+            QApplication.instance(),
+            modus,
+            systempalette=self._systempalette,
+        )
+
+    def _sichere_jetzt(self) -> None:
+        """Legt eine Sicherung an — erreichbar über Kürzel und Menü."""
+        from zeiterfassung.services.backup import erstelle_sicherung
+
+        try:
+            ziel = erstelle_sicherung(conn=self.kontext.conn)
+        except Exception as fehler:  # noqa: BLE001
+            QMessageBox.warning(self, APP_NAME, f"Die Sicherung ist fehlgeschlagen:\n\n{fehler}")
+            return
+        self.bus.status_meldung.emit(f"Sicherung angelegt: {ziel.name}", 6000)
 
     def _zeige_meldung(self, text: str, dauer: int) -> None:
         self.statusBar().showMessage(text, dauer)
@@ -186,9 +267,7 @@ class Hauptfenster(QMainWindow):
 
         ereignis.ignore()
         self.hide()
-        self.kontext.bus.status_meldung.emit(
-            "Die Zeiterfassung läuft im Hintergrund weiter.", 4000
-        )
+        self.bus.status_meldung.emit("Die Zeiterfassung läuft im Hintergrund weiter.", 4000)
 
     def _tray_verfuegbar(self) -> bool:
         """Ohne Tray-Symbol darf das Fenster nicht verschwinden.

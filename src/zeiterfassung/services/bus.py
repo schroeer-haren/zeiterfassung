@@ -34,6 +34,9 @@ class AppSignale(QObject):
     #: oder „dunkel"). Die Oberfläche soll ihn sofort anwenden.
     darstellung_geaendert = Signal(str)
 
+    #: Die Tastenkürzel wurden geändert und müssen neu gesetzt werden.
+    tastenkuerzel_geaendert = Signal()
+
     #: Eine Meldung für die Statusleiste, zusammen mit der Anzeigedauer in
     #: Millisekunden.
     status_meldung = Signal(str, int)

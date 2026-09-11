@@ -263,6 +263,22 @@ QPushButton:default {{
     border-color: {hervorhebung};
 }}
 
+/* Der Fokus muss deutlich sichtbar sein — die Anwendung laesst sich vollstaendig
+   mit der Tastatur bedienen, und wer das tut, muss jederzeit erkennen, wo er
+   gerade steht. */
+QPushButton:focus {{
+    border: 2px solid {hervorhebung};
+    padding: 5px 13px;
+}}
+
+QCheckBox:focus, QRadioButton:focus {{
+    color: {hervorhebung};
+}}
+
+QTableView:focus, QTableWidget:focus, QTreeView:focus, QListView:focus {{
+    border: 2px solid {hervorhebung};
+}}
+
 QLineEdit, QTimeEdit, QSpinBox, QComboBox, QDateEdit, QPlainTextEdit, QTextEdit {{
     padding: 5px 7px;
     border: 1px solid {raster};
@@ -273,8 +289,18 @@ QLineEdit, QTimeEdit, QSpinBox, QComboBox, QDateEdit, QPlainTextEdit, QTextEdit 
     selection-color: palette(text);
 }}
 
-QLineEdit:focus, QTimeEdit:focus, QSpinBox:focus, QComboBox:focus, QDateEdit:focus {{
-    border-color: {hervorhebung};
+QLineEdit:focus, QTimeEdit:focus, QSpinBox:focus, QComboBox:focus, QDateEdit:focus,
+QKeySequenceEdit:focus {{
+    border: 2px solid {hervorhebung};
+    padding: 4px 6px;
+}}
+
+QKeySequenceEdit {{
+    padding: 5px 7px;
+    border: 1px solid {raster};
+    border-radius: 5px;
+    background: palette(base);
+    color: palette(text);
 }}
 
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{

@@ -18,6 +18,7 @@ from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.hauptfenster import Hauptfenster
 from zeiterfassung.ui.lokalisierung import installiere_deutsche_uebersetzung
 from zeiterfassung.ui.styling import benutze_fusion_style, wende_darstellung_an
+from zeiterfassung.ui.symbole import app_symbol
 
 
 def _sichere_einzelinstanz() -> QLockFile | None:
@@ -78,6 +79,7 @@ def main() -> int:
     app.setOrganizationName(ORG_NAME)
     app.setApplicationVersion(__version__)
     benutze_fusion_style(app)
+    app.setWindowIcon(app_symbol())
 
     log_pfad = stelle_sicher(richte_logging_ein())
     installiere_excepthooks()

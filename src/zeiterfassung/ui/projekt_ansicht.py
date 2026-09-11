@@ -51,12 +51,16 @@ class ProjektAnsicht(QWidget):
 
         self.tabelle = QTableWidget(0, len(self.SPALTEN))
         self.tabelle.setHorizontalHeaderLabels(self.SPALTEN)
-        self.tabelle.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.tabelle.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabelle.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.tabelle.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tabelle.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabelle.setTabKeyNavigation(True)
+        self.tabelle.setAlternatingRowColors(True)
         self.tabelle.verticalHeader().setVisible(False)
-        self.tabelle.doubleClicked.connect(self._bearbeite)
+        self.tabelle.doubleClicked.connect(self.bearbeite_projekt)
+        self.tabelle.itemActivated.connect(self.bearbeite_projekt)
         self.tabelle.itemSelectionChanged.connect(self._aktualisiere_knoepfe)
+        self.tabelle.setAccessibleName("Projektliste")
 
         kopf = self.tabelle.horizontalHeader()
         kopf.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
@@ -69,13 +73,13 @@ class ProjektAnsicht(QWidget):
 
         knopfzeile = QHBoxLayout()
         self.knopf_neu = QPushButton("Neues Projekt")
-        self.knopf_neu.clicked.connect(self._neu)
+        self.knopf_neu.clicked.connect(self.neues_projekt)
         self.knopf_bearbeiten = QPushButton("Bearbeiten")
-        self.knopf_bearbeiten.clicked.connect(self._bearbeite)
+        self.knopf_bearbeiten.clicked.connect(self.bearbeite_projekt)
         self.knopf_aktiv = QPushButton("Stilllegen")
         self.knopf_aktiv.clicked.connect(self._schalte_aktiv)
         self.knopf_loeschen = QPushButton("Löschen")
-        self.knopf_loeschen.clicked.connect(self._loesche)
+        self.knopf_loeschen.clicked.connect(self.loesche_projekt)
 
         knopfzeile.addWidget(self.knopf_neu)
         knopfzeile.addWidget(self.knopf_bearbeiten)
@@ -155,12 +159,12 @@ class ProjektAnsicht(QWidget):
 
     # -- Aktionen -------------------------------------------------------------
 
-    def _neu(self) -> None:
+    def neues_projekt(self) -> None:
         dialog = ProjektDialog(self.kontext, parent=self)
         dialog.exec()
         self.aktualisieren()
 
-    def _bearbeite(self) -> None:
+    def bearbeite_projekt(self) -> None:
         projekt = self._gewaehltes_projekt()
         if projekt is None:
             return
@@ -176,7 +180,7 @@ class ProjektAnsicht(QWidget):
         self.kontext.bus.projekte_geaendert.emit()
         self.aktualisieren()
 
-    def _loesche(self) -> None:
+    def loesche_projekt(self) -> None:
         projekt = self._gewaehltes_projekt()
         if projekt is None or projekt.id is None:
             return
