@@ -24,42 +24,59 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
 ```bash
 cd <projektordner>
+uv run zeiterfassung-einrichten
+```
+
+**Ein Befehl, auf allen drei Systemen derselbe.** Er baut die Anwendung und legt
+sie dorthin, wo das jeweilige System Programme erwartet:
+
+| System | Wo die Anwendung danach liegt |
+|---|---|
+| macOS | `~/Applications/Zeiterfassung.app` |
+| Windows | `%LOCALAPPDATA%\Programs\Zeiterfassung\` |
+| Linux | `~/.local/share/Zeiterfassung/` |
+
+Danach ist die Anwendung über Spotlight, das Startmenü oder die
+Anwendungsübersicht zu finden und zu starten — **ohne dass uv oder Python auf dem
+Rechner bleiben müssen**. Beides steckt im Programm mit drin.
+
+Der Bau dauert zwei bis drei Minuten und braucht einmalig die
+Entwicklungsabhängigkeiten:
+
+```bash
+uv sync --group dev
+```
+
+> **Warum gebaut und kein Kommando?** Ein Kommando wie `zeiterfassung` in
+> `~/.local/bin` braucht uv und Python auf dem Rechner, es liegt nicht dort, wo die
+> Systemsuche nachsieht, und nach einem uv-Upgrade zeigt es ins Leere. Ein
+> gebautes Programm hat diese Probleme nicht.
+
+**Vor dem Ablegen wird geprüft.** Der Befehl startet das Ergebnis mit
+`--selbsttest`; der prüft, ob die Symbole, die Feiertage samt Übersetzungen und
+die Qt-Anbindung beisammen sind. Ein Bau, der nie gestartet wurde, ist nicht
+geprüft: Fehlende Übersetzungen etwa fallen im Betrieb *still* aus.
+
+### Entwicklung
+
+Für die Arbeit am Quelltext gibt es einen zweiten Weg, der ohne Bau auskommt:
+
+```bash
 uv run zeiterfassung
 ```
 
-**Ein Befehl, auf allen drei Systemen derselbe.** Die Anwendung startet aus dem
-Quellordner und führt beim ersten Start durch die Einrichtung.
+Gestartet wird direkt aus dem Quellordner — schneller beim Ausprobieren, aber nur
+für diese eine Sitzung. Die Einrichtung läuft dabei genauso durch.
 
-Der **erste Schritt dort richtet die Anwendung als Kommando ein**: Sie erkennt
-selbst, dass sie noch direkt aus den Quellen läuft, richtet sich ein, startet einmal
-neu und führt die Einrichtung in der eingerichteten Fassung zu Ende. Danach steht
-`zeiterfassung` überall im Suchpfad, und der automatische Start ist möglich.
+### Wieder entfernen
 
-Der Schritt lässt sich überspringen — dann läuft die Anwendung nur, solange sie aus
-dem Quellordner gestartet wird. Nachholen lässt er sich jederzeit über
-*Hilfe → Einrichtung*.
+```bash
+uv run zeiterfassung-deinstallieren
+```
 
-> Es gibt bewusst **keine** Installationsskripte wie `installieren.sh` oder
-> `installieren.ps1`: Eine Shell-Datei läuft nicht unter Windows, eine
-> PowerShell-Datei nicht unter macOS und Linux. Die Anwendung selbst ist der
-> Installer — das ist der einzige Weg, der überall gleich funktioniert.
-
-### Was dabei entsteht
-
-| Kommando | Zweck |
-|---|---|
-| `zeiterfassung` | die Anwendung selbst |
-| `zeiterfassung-cli` | Diagnose und Sicherung auf der Konsole |
-
-Beide liegen unter `~/.local/bin` (unter Windows `%USERPROFILE%\.local\bin`).
-
-`uv tool install .` liest den Quellcode **einmal** ein. Änderst du später etwas am
-Code, wird das mit `uv tool upgrade zeiterfassung --reinstall` übernommen — siehe
-[Aktualisieren](#aktualisieren).
-
-**Unter Windows** ist das Hauptkommando bewusst als `gui-script` eingetragen. Dadurch
-startet es ohne Konsolenfenster; ein gewöhnliches Kommando würde dort ein schwarzes
-Fenster mitlaufen lassen, das sich nicht schließen lässt.
+Entfernt den Sucheintrag, den Autostart und das Programm. **Die erfassten Daten
+bleiben liegen** — sie stehen im Datenordner, und der Befehl sagt am Ende, wo.
+Wer auch sie loswerden will, löscht diesen Ordner von Hand.
 
 ### Erster Start
 
@@ -96,9 +113,9 @@ etwas anderes behauptet als die Wirklichkeit, wäre schlimmer als keine.
 **Wieder abschalten:** Häkchen entfernen. Der Eintrag wird dann aus dem System
 entfernt, die Daten bleiben unangetastet.
 
-**Warum es das installierte Kommando braucht:** Der Eintrag verweist auf einen
-festen Pfad. Beim Start aus dem Quellordner (`uv run`) wäre nicht klar, welcher das
-sein soll — die Anmeldung kennt dein Terminal nicht.
+**Warum es das eingerichtete Programm braucht:** Der Eintrag verweist auf einen
+festen Pfad. Beim Start aus dem Quellordner (`uv run zeiterfassung`) wäre nicht
+klar, welcher das sein soll — die Anmeldung kennt dein Terminal nicht.
 
 ### Nachprüfen, ob es geklappt hat
 
@@ -122,8 +139,8 @@ woran es lag.
 
 Häufige Ursachen:
 
-- **Das Kommando wurde nach der Installation verschoben.** Der Eintrag zeigt auf den
-  alten Pfad. Einmal den Schalter aus- und wieder einschalten.
+- **Das Programm wurde verschoben.** Der Eintrag zeigt auf den alten Pfad. Einmal
+  den Schalter aus- und wieder einschalten.
 - **macOS hat die Anwendung beim Start blockiert.** Unter
   *Systemeinstellungen → Datenschutz & Sicherheit* nachsehen.
 - **Der Rechner wurde nur in den Ruhezustand versetzt**, nicht neu angemeldet. Der
@@ -135,62 +152,54 @@ Nach Änderungen am Quellcode:
 
 ```bash
 cd <projektordner>
-uv tool upgrade zeiterfassung --reinstall
+uv run zeiterfassung-einrichten
 ```
 
-Beim nächsten Start bringt die Anwendung die Datenbank selbstständig auf den neuen
-Stand und legt vorher eine Sicherung an. Ein händisches Eingreifen ist nicht nötig.
+Der Befehl baut neu und ersetzt die abgelegte Fassung. Beim nächsten Start bringt
+die Anwendung die Datenbank selbstständig auf den neuen Stand und legt vorher eine
+Sicherung an — ein händisches Eingreifen ist nicht nötig.
 
-> **Hinweis für macOS:** Nach einem Update kann die Freigabe für die
-> Bedienungshilfen erneuert werden müssen. macOS merkt sich die Freigabe am
-> Programm, und das ändert sich bei einer Neuinstallation. Falls das globale
-> Tastenkürzel danach nicht mehr auslöst: in den Systemeinstellungen einmal
-> entfernen und neu hinzufügen.
+> **Hinweis für macOS:** Nach einem Neubau kann die Freigabe für die
+> Bedienungshilfen erneuert werden müssen. macOS merkt sie sich am Programm, und
+> ein Neubau gilt dort als andere Fassung. Falls das globale Tastenkürzel danach
+> nicht mehr auslöst: in den Systemeinstellungen einmal entfernen und neu
+> hinzufügen.
 
 ## In der Systemsuche auffindbar
 
-Ein Kommando in `~/.local/bin` findet **keine** Systemsuche — Spotlight durchsucht
-seinen Index, Windows das Startmenü, GNOME die Anwendungsübersicht, und dieser Ordner
-kommt in keinem davon vor. Beim Einrichten legt die Anwendung deshalb an, was das
-jeweilige System dort erwartet:
+Damit die Anwendung über Spotlight, das Startmenü oder die Anwendungsübersicht zu
+finden ist, muss sie dort stehen, wo das jeweilige System nachsieht. Das erledigt
+`uv run zeiterfassung-einrichten` mit:
 
 | System | Was entsteht | Wo |
 |---|---|---|
-| macOS | App-Bündel `Zeiterfassung.app` | `~/Applications` |
+| macOS | App-Bündel `Zeiterfassung.app` | `~/Applications` — das Bündel *ist* der Eintrag |
 | Windows | Verknüpfung `Zeiterfassung.lnk` | Startmenü des Benutzers |
 | Linux | `de.zeiterfassung.app.desktop` + Symbole | `~/.local/share/applications`, `~/.local/share/icons/hicolor` |
 
-Danach lässt sich die Anwendung über Spotlight (⌘+Leertaste), das Startmenü oder die
-Anwendungsübersicht finden und starten. In den Einstellungen unter *Installation*
-steht, ob beides eingerichtet ist — Kommando **und** Sucheintrag.
-
 > **macOS:** Wird die Anwendung aus dem Bündel gestartet, gilt sie dem System als
-> **andere** Anwendung als beim Start aus dem Terminal. Das globale Tastenkürzel
+> **andere** Anwendung als beim Start aus dem Quellordner. Das globale Tastenkürzel
 > braucht die Freigabe für die Bedienungshilfen deshalb unter Umständen erneut.
 
 ## Deinstallieren
 
-Am einfachsten über die Oberfläche: *Einstellungen → Installation*. Der Knopf trägt
-immer die Handlung, die ansteht — ist die Anwendung eingerichtet, steht dort
-**Deinstallieren**, sonst **Installieren**. Nachgefragt wird vorher, und die
-Rückfrage sagt, was mit den Daten geschieht.
-
-Auf der Konsole geht es genauso:
-
 ```bash
-uv tool uninstall zeiterfassung
+cd <projektordner>
+uv run zeiterfassung-deinstallieren
 ```
 
-Damit sind die Kommandos entfernt. Die **Daten bleiben liegen** — das ist Absicht,
-denn niemand möchte beim Ausprobieren seine erfassten Zeiten verlieren. Wer auch die
-Daten loswerden will, löscht den Datenordner (siehe unten) samt dem Unterordner
-`backups/`.
+Entfernt in dieser Reihenfolge: den automatischen Start, den Eintrag in der Suche
+und das Programm selbst. Umgekehrt bliebe ein Sucheintrag stehen, der beim
+Anklicken nichts tut.
 
-Ist ein automatischer Start eingerichtet, wird er beim Deinstallieren aus der
-Oberfläche mit abgeschaltet — der Eintrag zeigt auf genau dieses Kommando und liefe
-sonst bei jeder Anmeldung ins Leere. Auf der Konsole muss man sich selbst darum
-kümmern (Häkchen in den Einstellungen entfernen), **bevor** man `uv tool uninstall`
-aufruft.
+**Die erfassten Daten bleiben liegen.** Das ist Absicht — niemand möchte beim
+Ausprobieren seine Zeiten verlieren. Der Befehl sagt am Ende, wo der Ordner liegt.
+Wer auch die Daten loswerden will, löscht ihn von Hand; mit ihm verschwinden dann
+auch die Sicherungen im Unterordner `backups/`.
+
+Dieselbe Wirkung hat der Knopf in den Einstellungen unter *Datensicherung →
+Alle Daten zurücksetzen* — der löscht allerdings nur die **erfassten Daten** und
+lässt das Programm stehen.
 
 ## Funktionen
 

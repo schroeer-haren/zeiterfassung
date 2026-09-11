@@ -12,7 +12,8 @@ Alles bleibt auf dem eigenen Rechner. Kein Server, keine Anmeldung, kein Abo.
 uv run zeiterfassung              # Anwendung starten
 uv run pytest                     # alle Tests (läuft in unter einer Sekunde)
 uv run pytest tests/test_soll.py -v
-uv tool install .                 # als Kommando "zeiterfassung" installieren
+uv run zeiterfassung-einrichten    # bauen und als Programm einrichten
+uv run zeiterfassung-deinstallieren  # wieder entfernen (Daten bleiben)
 uv run python werkzeuge/erzeuge_icons.py <bild>   # Symbole neu rastern
 ```
 
@@ -135,6 +136,25 @@ Ein Neuanlegen würde die Migrationen erneut laufen lassen. Die **Sicherungen bl
 erhalten** — sie sind die einzige Rückversicherung, wenn jemand den Schritt bereut.
 Jede Änderung dort muss diesen Punkt erhalten; `tests/test_einstellungen_dialoge.py`
 hält ihn fest.
+
+**Installiert wird gebaut, nicht als Kommando.** `uv run zeiterfassung-einrichten`
+ruft PyInstaller mit `verpackung/zeiterfassung.spec` auf, legt das Ergebnis in den
+Benutzerordner, prüft es mit `--selbsttest` und trägt es erst dann in die Suche ein.
+`uv run zeiterfassung` startet dagegen direkt aus dem Quelltext — der Entwicklerweg.
+Die frühere Selbstinstallation über `uv tool install` gibt es nicht mehr.
+
+Drei Stellen, die im Bündel anders sind als im Quellbetrieb und die man deshalb
+nicht im Quellbetrieb prüfen kann (`system/autostart.ist_gebuendelt()`):
+
+- `ermittle_programm` darf dem eingefrorenen Programm **keine** Argumente anhängen.
+  `-m zeiterfassung` würde dort als Dateiname gedeutet, und der Fehler träte beim
+  Anmelden auf, wo ihn niemand sieht.
+- Der Autostart-Eintrag zeigt auf das Programm **im** Bündel
+  (`Contents/MacOS/…`), nicht auf den Bündelordner.
+- `holidays` braucht `collect_data_files` und `collect_submodules`. Die Länder
+  werden zur Laufzeit über `importlib` geladen, die Übersetzungen über `gettext` —
+  beides sieht die Importanalyse nicht. Fehlende Übersetzungen fallen **still**
+  aus: Der Aufruf fängt den Fehler und bleibt bei den englischen Namen.
 
 **Ein Kommando im Suchpfad findet keine Systemsuche.** Spotlight, das Startmenü und
 die Anwendungsübersicht schauen an ganz anderen Stellen nach. Deshalb legt
