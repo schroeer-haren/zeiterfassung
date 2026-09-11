@@ -38,7 +38,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from zeiterfassung.konstanten import APP_NAME
 
-__all__ = ["SYMBOLDATEI", "TraySymbol"]
+__all__ = ["SYMBOLDATEI", "SYMBOLKANDIDATEN", "TraySymbol"]
 
 _LOG = logging.getLogger(__name__)
 
@@ -208,11 +208,6 @@ class TraySymbol(QObject):
             # farbiger Fremdkörper in der Menüleiste.
             symbol.setIsMask(True)
         return symbol
-
-
-def symbol_pfad() -> Path:
-    """Der Pfad der Symboldatei — für Prüfungen und Fehlermeldungen."""
-    return SYMBOLDATEI
 
 
 def _ersatzsymbol() -> QIcon:
