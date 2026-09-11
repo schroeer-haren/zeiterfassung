@@ -37,6 +37,89 @@ def dialog(kontext):
     einrichtung.close()
 
 
+class TestInstallationsschritt:
+    """Der erste Schritt der Einrichtung: das Kommando und der Sucheintrag.
+
+    Die Anwendung läuft beim ersten Start aus dem Quellordner — nur diese eine
+    Sitzung lang. Wer sie danach über Spotlight, das Startmenü oder die
+    Anwendungsübersicht finden will, braucht beides: das Kommando und den Eintrag,
+    der darauf zeigt. In dieser Reihenfolge, sonst zeigt der Eintrag ins Leere.
+    """
+
+    @pytest.fixture
+    def karte(self, kontext, monkeypatch):
+        """Ein Einrichtungsdialog, der den Installationsschritt zeigt.
+
+        Der Schritt erscheint nur, wenn die Anwendung aus dem Quellordner läuft und
+        **nicht** eingerichtet ist. Beides wird vorgetäuscht, und zwar **vor** dem
+        Aufbau — der Dialog entscheidet beim Bauen, ob es den Schritt gibt.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance() or QApplication([])
+
+        from zeiterfassung.services import installation
+
+        monkeypatch.setattr(installation, "laeuft_aus_quellordner", lambda: True)
+        monkeypatch.setattr(installation, "ist_eingerichtet", lambda: False)
+        monkeypatch.setattr(installation, "finde_kommando", lambda: None)
+
+        gerufen: list[str] = []
+        monkeypatch.setattr(installation, "installiere", lambda: gerufen.append("kommando") or None)
+        monkeypatch.setattr(
+            installation, "richte_verknuepfung_ein", lambda: gerufen.append("suche") or None
+        )
+        monkeypatch.setattr(
+            installation, "starte_eingerichtete", lambda: gerufen.append("start") or None
+        )
+        monkeypatch.setattr(QApplication.instance(), "quit", lambda: gerufen.append("ende"))
+
+        from zeiterfassung.ui.einrichtung import EinrichtungsDialog
+
+        einrichtung = EinrichtungsDialog(kontext)
+        yield einrichtung, gerufen
+        einrichtung.close()
+
+    def test_der_schritt_wird_ueberhaupt_angezeigt(self, karte):
+        """Vorbedingung der folgenden Tests."""
+        einrichtung, _ = karte
+        assert hasattr(einrichtung, "knopf_installieren")
+
+    def test_das_onboarding_richtet_kommando_und_suche_ein(self, karte):
+        einrichtung, gerufen = karte
+        einrichtung._installiere()
+
+        assert gerufen[:3] == ["kommando", "suche", "start"], (
+            "erst das Kommando, dann der Sucheintrag, dann der Neustart"
+        )
+
+    def test_ein_gescheitertes_kommando_bricht_ab(self, karte, monkeypatch):
+        from zeiterfassung.services import installation
+
+        einrichtung, gerufen = karte
+        monkeypatch.setattr(installation, "installiere", lambda: "uv fehlt")
+        einrichtung._installiere()
+
+        assert "suche" not in gerufen, "ohne Kommando darf kein Sucheintrag entstehen"
+        assert "uv fehlt" in einrichtung.anzeige_installation.text()
+
+    def test_ein_gescheiterter_sucheintrag_haelt_die_einrichtung_nicht_auf(
+        self, karte, monkeypatch
+    ):
+        """Das Kommando ist das Wesentliche — der Eintrag ist Zugabe.
+
+        Die Anwendung bleibt auch ohne Sucheintrag über ihr Kommando benutzbar; ein
+        Abbruch wäre unverhältnismäßig.
+        """
+        from zeiterfassung.services import installation
+
+        einrichtung, gerufen = karte
+        monkeypatch.setattr(installation, "richte_verknuepfung_ein", lambda: "Fehlgeschlagen")
+        einrichtung._installiere()
+
+        assert "start" in gerufen, "die Einrichtung wurde wegen des Sucheintrags abgebrochen"
+
+
 class TestVorgaben:
     def test_wochenarbeitszeit_ist_vierzig_stunden(self, dialog):
         assert dialog.feld_wochenarbeitszeit.minuten() == 2400

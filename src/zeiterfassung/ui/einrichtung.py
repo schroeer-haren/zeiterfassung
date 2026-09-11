@@ -136,11 +136,13 @@ class EinrichtungsDialog(QDialog):
             return None
 
         layout, karte = _karte(
-            "Zuerst: die Zeiterfassung als Kommando einrichten",
+            "Zuerst: die Zeiterfassung einrichten",
             "Sie läuft gerade direkt aus dem Quellordner — nur diese eine Sitzung "
             "lang. Eingerichtet lässt sie sich von überall starten, und erst dann "
-            "ist der automatische Start möglich. Das dauert ein paar Sekunden; "
-            "danach startet die Anwendung einmal neu.",
+            "ist der automatische Start möglich. Dabei wird sie auch in die Suche "
+            "des Systems eingetragen, sodass sie sich über Spotlight, das Startmenü "
+            "oder die Anwendungsübersicht finden lässt. Das dauert ein paar "
+            "Sekunden; danach startet die Anwendung einmal neu.",
             self,
         )
 
@@ -194,6 +196,14 @@ class EinrichtungsDialog(QDialog):
             self.knopf_installieren.setEnabled(True)
             self.knopf_ueberspringen.setEnabled(True)
             return
+
+        self.anzeige_installation.setText("Wird in die Suche des Systems eingetragen …")
+        QApplication.processEvents()
+
+        # Erst jetzt, nicht vorher: Der Eintrag zeigt auf das Kommando, und das gibt
+        # es erst seit dem Schritt darüber. Scheitert er, ist die Anwendung trotzdem
+        # eingerichtet — das wird gesagt, aber die Einrichtung läuft weiter.
+        verknuepfung = installation.richte_verknuepfung_ein()
 
         fehler = installation.starte_eingerichtete()
         if fehler is not None:

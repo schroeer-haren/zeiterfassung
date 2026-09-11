@@ -32,11 +32,21 @@ def kontext(tmp_path):
 
 @pytest.fixture
 def installation(monkeypatch):
-    """Ein ausgetauschtes Installationsmodul, das nichts am System tut."""
+    """Ein ausgetauschtes Installationsmodul, das nichts am System tut.
+
+    **Jede** Funktion, die etwas anlegt oder entfernt, ist hier ausgetauscht — auch
+    die, die in einem einzelnen Test nicht gebraucht wird. Ein Test, der nur
+    ``deinstalliere`` austauscht und ``entferne_verknuepfung`` vergisst, löscht
+    sonst das echte App-Bündel im Benutzerordner. Genau das ist passiert.
+    """
     from zeiterfassung.services import installation as modul
 
     monkeypatch.setattr(modul, "installiere", lambda: None)
     monkeypatch.setattr(modul, "deinstalliere", lambda: None)
+    monkeypatch.setattr(modul, "richte_verknuepfung_ein", lambda: None)
+    monkeypatch.setattr(modul, "entferne_verknuepfung", lambda: None)
+    monkeypatch.setattr(modul, "ist_verknuepft", lambda: False)
+    monkeypatch.setattr(modul, "beschreibe_verknuepfung", lambda: "Eintrag in der Suche")
     monkeypatch.setattr(modul, "laeuft_aus_quellordner", lambda: True)
     return modul
 
@@ -337,6 +347,48 @@ class TestAutostart:
         ansicht.knopf_installation.click()
 
         assert "Daten bleiben erhalten" in gesehen["text"]
+
+
+class TestKeineWirkungNachAussen:
+    """Die Testsuite darf nichts am System des Entwicklers verändern.
+
+    Ein Test, der nur eine der beiden Funktionen austauscht, hat hier schon einmal
+    das echte App-Bündel in ``~/Applications`` gelöscht. Diese Prüfung hält fest,
+    dass keine der nach außen wirkenden Stellen mehr erreichbar ist.
+    """
+
+    def test_alle_wirksamen_funktionen_sind_ausgetauscht(self, ansicht, installation):
+        """Die Ansicht ruft über das Modul — also muss dort jede wirksame Stelle harmlos sein."""
+        for name in (
+            "installiere",
+            "deinstalliere",
+            "richte_verknuepfung_ein",
+            "entferne_verknuepfung",
+        ):
+            ergebnis = getattr(installation, name)()
+            assert ergebnis is None, f"{name} wirkt nach außen"
+
+    def test_das_echte_buendel_bleibt_unberuehrt(self, ansicht, installation, monkeypatch, tmp_path):
+        """Der Beweis am Zustand, nicht an der Verdrahtung.
+
+        Geklickt wird der vollständige Weg — Deinstallieren mit Bestätigung. Danach
+        muss das Bündel im Benutzerordner genau so dastehen wie vorher.
+        """
+        from PySide6.QtWidgets import QMessageBox
+
+        from zeiterfassung.system import verknuepfung
+
+        echt = verknuepfung.MacVerknuepfung()
+        vorher = echt.ist_eingerichtet()
+
+        _als_eingerichtet(installation, monkeypatch, tmp_path)
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+        ansicht.knopf_installation.click()
+
+        assert echt.ist_eingerichtet() == vorher, (
+            "die Testsuite hat das echte App-Bündel im Benutzerordner angefasst"
+        )
 
 
 class TestGruppe:
