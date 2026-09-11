@@ -8,6 +8,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMessageBox, QTabWidget, QWidget
 
 from zeiterfassung.konstanten import APP_NAME
+from zeiterfassung.system.fenster import setze_dock_sichtbar
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.services.tastenkuerzel import STANDARD_KUERZEL, lade_kuerzel
 from zeiterfassung.ui.einstellungen_ansicht import EinstellungenAnsicht
@@ -368,6 +369,21 @@ class Hauptfenster(QMainWindow):
         ereignis.ignore()
         self.hide()
         self.bus.status_meldung.emit("Die Zeiterfassung läuft im Hintergrund weiter.", 4000)
+
+    def showEvent(self, ereignis) -> None:  # noqa: N802 — Qt-Vorgabe
+        """Das Symbol in der Ablage gehört zu einem sichtbaren Fenster.
+
+        Auf macOS steht ein laufendes Programm sonst dauerhaft in der Ablage und im
+        Fensterwechsel — auch wenn es nur im Hintergrund wartet. Das ist bei einer
+        Anwendung, die den ganzen Tag läuft, nur im Weg.
+        """
+        super().showEvent(ereignis)
+        setze_dock_sichtbar(True)
+
+    def hideEvent(self, ereignis) -> None:  # noqa: N802 — Qt-Vorgabe
+        """Ohne Fenster verschwindet auch das Symbol aus der Ablage."""
+        super().hideEvent(ereignis)
+        setze_dock_sichtbar(False)
 
     def _tray_verfuegbar(self) -> bool:
         """Ohne Tray-Symbol darf das Fenster nicht verschwinden.

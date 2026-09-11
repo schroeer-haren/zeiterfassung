@@ -56,12 +56,17 @@ class _FakeNSApplication:
 
     def __init__(self) -> None:
         self.gesetzt: list[_FakeBild] = []
+        self.richtlinien: list[int] = []
 
     def sharedApplication(self) -> _FakeNSApplication:
         return self
 
     def setApplicationIconImage_(self, bild: _FakeBild) -> None:
         self.gesetzt.append(bild)
+
+    def setActivationPolicy_(self, richtlinie: int) -> bool:
+        self.richtlinien.append(richtlinie)
+        return True
 
 
 class _FakeFunktion:
@@ -88,7 +93,14 @@ def appkit(monkeypatch) -> _FakeNSApplication:
     monkeypatch.setitem(
         sys.modules,
         "AppKit",
-        types.SimpleNamespace(NSApplication=anwendung, NSImage=_FakeNSImage),
+        types.SimpleNamespace(
+            NSApplication=anwendung,
+            NSImage=_FakeNSImage,
+            # Die beiden Rollen, die macOS für ein Programm kennt: mit Symbol in
+            # der Ablage und ohne.
+            NSApplicationActivationPolicyRegular=0,
+            NSApplicationActivationPolicyAccessory=1,
+        ),
     )
     return anwendung
 
@@ -117,10 +129,18 @@ def ressourcen(tmp_path, monkeypatch) -> Path:
 
 @pytest.fixture
 def mit_bildschirm(monkeypatch):
-    """Tut so, als liefe die Anwendung in einer Sitzung mit Fensterserver."""
-    from zeiterfassung import app as app_mod
+    """Tut so, als liefe die Anwendung in einer Sitzung mit Fensterserver.
 
-    monkeypatch.setattr(app_mod, "_mit_fensterserver", lambda: True)
+    Ersetzt werden **beide** Bindungen: die im Modul ``system.fenster`` und die in
+    ``app``. Dort steht sie durch ``from … import`` als eigener Name, und ein
+    Pfad-String erreichte sie nicht. Genau daran scheiterten zwei Tests, sobald die
+    ganze Sammlung lief — allein liefen sie durch.
+    """
+    from zeiterfassung import app as app_mod
+    from zeiterfassung.system import fenster as fenster_mod
+
+    monkeypatch.setattr(fenster_mod, "mit_fensterserver", lambda: True)
+    monkeypatch.setattr(app_mod, "mit_fensterserver", lambda: True, raising=False)
 
 
 # -- macOS -------------------------------------------------------------------
@@ -173,7 +193,9 @@ class TestDockSymbol:
         from zeiterfassung import app as app_mod
 
         (ressourcen / "icon.icns").write_bytes(b"icns")
-        monkeypatch.setattr(app_mod, "_mit_fensterserver", lambda: False)
+        # Im Namensraum von ``app`` ersetzen: Dort wurde die Funktion mit
+        # ``from … import`` gebunden, ein Pfad-String erreichte sie nicht.
+        monkeypatch.setattr(app_mod, "mit_fensterserver", lambda: False)
 
         assert app_mod.setze_dock_symbol() is False
         assert appkit.gesetzt == []
@@ -255,6 +277,94 @@ class TestPlattformweiche:
 
 
 # -- Start -------------------------------------------------------------------
+
+
+class TestDockSichtbarkeit:
+    """Das Symbol in der Ablage erscheint nur bei offenem Fenster.
+
+    Eine Zeiterfassung läuft den ganzen Tag im Hintergrund. Dauerhaft in der Ablage
+    und im Fensterwechsel zu stehen, wäre dort nur im Weg — man sucht dort Fenster,
+    und es gibt keines. Andere Menüleisten-Anwendungen machen es genauso.
+
+    Windows und Linux brauchen dafür nichts: Ohne sichtbares Fenster gibt es dort
+    auch keinen Eintrag in der Taskleiste. macOS kennt diesen Zusammenhang nicht,
+    deshalb wird hier die Rolle des Programms umgestellt.
+    """
+
+    def test_beim_zeigen_kommt_das_symbol_zurueck(self, appkit, mit_bildschirm):
+        from zeiterfassung.system.fenster import setze_dock_sichtbar
+
+        assert setze_dock_sichtbar(True) is True
+        assert appkit.richtlinien == [0], "das Symbol bliebe aus der Ablage verschwunden"
+
+    def test_beim_verstecken_verschwindet_es(self, appkit, mit_bildschirm):
+        from zeiterfassung.system.fenster import setze_dock_sichtbar
+
+        assert setze_dock_sichtbar(False) is True
+        assert appkit.richtlinien == [1]
+
+    def test_auf_anderen_systemen_passiert_nichts(self, appkit):
+        """Dort gibt es nichts umzustellen — der Zusammenhang ergibt sich aus dem
+        Fenster, und ohne Fenster gibt es auch keinen Taskleisten-Eintrag."""
+        from zeiterfassung.system import fenster as fenster_mod
+
+        assert fenster_mod.setze_dock_sichtbar(False, plattform="win32") is False
+        assert fenster_mod.setze_dock_sichtbar(False, plattform="linux") is False
+        assert appkit.richtlinien == []
+
+    def test_ohne_fensterserver_passiert_nichts(self, appkit, monkeypatch):
+        """In einer Sitzung ohne Bildschirm gibt es keine Ablage."""
+        from zeiterfassung.system import fenster as fenster_mod
+
+        monkeypatch.setattr(fenster_mod, "mit_fensterserver", lambda: False)
+        assert fenster_mod.setze_dock_sichtbar(False) is False
+        assert appkit.richtlinien == []
+
+    def test_ohne_appkit_passiert_nichts(self, monkeypatch):
+        """pyobjc gehört nicht überall dazu; der Start darf daran nicht scheitern."""
+        from zeiterfassung.system import fenster as fenster_mod
+
+        monkeypatch.setitem(sys.modules, "AppKit", None)
+        assert fenster_mod.setze_dock_sichtbar(False) is False
+
+
+class TestFensterUndAblage:
+    """Das Fenster meldet von selbst, wann es erscheint und verschwindet."""
+
+    @pytest.fixture
+    def fenster(self, tmp_path, monkeypatch):
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance() or QApplication([])
+
+        from zeiterfassung.services.datenbank import oeffne_datenbank
+        from zeiterfassung.services.kontext import Kontext
+        from zeiterfassung.ui.hauptfenster import Hauptfenster
+
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        conn, start = oeffne_datenbank(tmp_path / "zeiterfassung.db")
+        haupt = Hauptfenster(Kontext(conn, start))
+
+        gerufen: list[bool] = []
+        monkeypatch.setattr(
+            "zeiterfassung.ui.hauptfenster.setze_dock_sichtbar",
+            lambda sichtbar: gerufen.append(sichtbar),
+            raising=False,
+        )
+        yield haupt, gerufen
+        haupt.close()
+        conn.close()
+
+    def test_beim_zeigen_wird_es_eingeblendet(self, fenster):
+        haupt, gerufen = fenster
+        haupt.show()
+        assert gerufen == [True], "das Symbol erschiene nicht in der Ablage"
+
+    def test_beim_verstecken_wird_es_ausgeblendet(self, fenster):
+        haupt, gerufen = fenster
+        haupt.show()
+        haupt.hide()
+        assert gerufen[-1] is False, "das Symbol bliebe in der Ablage stehen"
 
 
 class TestStart:

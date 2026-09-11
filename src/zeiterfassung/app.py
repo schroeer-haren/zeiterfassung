@@ -15,6 +15,7 @@ from zeiterfassung.logging_setup import installiere_excepthooks, richte_logging_
 from zeiterfassung.pfade import datenbank_pfad, stelle_sicher
 from zeiterfassung.services import einstellungen
 from zeiterfassung.services.datenbank import oeffne_datenbank
+from zeiterfassung.system.fenster import mit_fensterserver
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.system.hotkey import HotkeyDienst
 from zeiterfassung.system.tray import TraySymbol
@@ -75,7 +76,7 @@ def setze_dock_symbol() -> bool:
     Gibt zurück, ob ein Symbol gesetzt wurde. Fehlt AppKit oder fehlt die
     Bilddatei, bleibt es beim Symbol von Qt — der Start läuft weiter.
     """
-    if not _mit_fensterserver():
+    if not mit_fensterserver():
         return False
 
     try:
@@ -101,18 +102,6 @@ def _dock_symbol_dateien() -> tuple[Path, ...]:
     sie, tut es das größte Einzelbild.
     """
     return (symbole.RESSOURCEN / "icon.icns", symbole.RESSOURCEN / "icon_512.png")
-
-
-def _mit_fensterserver() -> bool:
-    """Ob die Anwendung in einer Sitzung mit Fensterserver läuft.
-
-    Ohne Bildschirm — in Tests mit ``QT_QPA_PLATFORM=offscreen`` oder in einer
-    Sitzung über SSH — gibt es keine Ablage, die ein Symbol zeigen könnte. Der
-    AppKit-Aufruf unterbliebe dort nicht folgenlos: Er meldete den Prozess bei
-    einem Fensterserver an, den es nicht gibt.
-    """
-    app = QApplication.instance()
-    return app is not None and app.platformName() == "cocoa"
 
 
 def setze_app_user_model_id() -> bool:
