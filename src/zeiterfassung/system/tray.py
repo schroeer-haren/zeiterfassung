@@ -206,12 +206,20 @@ class TraySymbol(QObject):
         self._fenster.beenden()
 
     def _aktiviert(self, grund: QSystemTrayIcon.ActivationReason) -> None:
-        """Linksklick holt das Fenster nach vorn.
+        """Linksklick holt das Fenster nach vorn — **außer unter macOS**.
 
-        Unter macOS öffnet ein Klick auf ein Symbol mit Menü dieses Menü — die
-        Aktion kommt dort also nicht an. Das ist Systemverhalten, kein Fehler;
-        der Menüeintrag „Fenster anzeigen“ führt zum selben Ziel.
+        Auf den beiden anderen Systemen ist das der übliche Weg: Linksklick öffnet,
+        rechts erscheint das Menü. Dort wäre ein linker Klick, der nichts tut,
+        unnötig umständlich.
+
+        Unter macOS gehört ein Symbol in der Menüleiste einer Anwendung, und ein
+        Klick darauf zeigt **immer** deren Menü — es gibt keinen zweiten Knopf
+        dafür. Der Klick kommt trotzdem zusätzlich als ``Trigger`` an. Beides
+        zugleich war der gemeldete Fehler: Wer nur das Menü wollte, hatte
+        ungefragt die Anwendung offen. Hier ist das Menü deshalb der einzige Weg.
         """
+        if sys.platform == "darwin":
+            return
         if grund == QSystemTrayIcon.ActivationReason.Trigger:
             self._fenster.zeige_und_aktiviere()
 
