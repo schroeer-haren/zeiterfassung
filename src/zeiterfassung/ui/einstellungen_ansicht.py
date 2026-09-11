@@ -32,6 +32,7 @@ from zeiterfassung.services import einstellungen
 from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.kuerzel_eingabe import KuerzelEingabe
 
 
@@ -84,6 +85,7 @@ class EinstellungenAnsicht(QWidget):
         aeusseres.addLayout(self._knopfzeile())
 
         self.laden()
+        mache_tab_erreichbar(self)
 
     # -- Gruppen --------------------------------------------------------------
 

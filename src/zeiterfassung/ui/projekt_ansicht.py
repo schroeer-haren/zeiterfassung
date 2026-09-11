@@ -22,6 +22,7 @@ from zeiterfassung.db import repo_eintraege, repo_projekte
 from zeiterfassung.domain.fehler import DomaenenFehler
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.dialog_projekt import ProjektDialog
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 
 class ProjektAnsicht(QWidget):
@@ -110,6 +111,7 @@ class ProjektAnsicht(QWidget):
         self.kontext.bus.projekte_geaendert.connect(self.aktualisieren)
         self.kontext.bus.eintraege_geaendert.connect(self.aktualisieren)
         self.aktualisieren()
+        mache_tab_erreichbar(self)
 
     # -- Daten ----------------------------------------------------------------
 

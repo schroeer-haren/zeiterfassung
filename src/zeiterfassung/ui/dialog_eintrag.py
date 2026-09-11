@@ -25,6 +25,7 @@ from zeiterfassung.domain.modelle import Zeiteintrag
 from zeiterfassung.domain.zeit import dauer_minuten, formatiere_dauer
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.lokalisierung import formatiere_datum
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.zeit_eingabe import ZeitEingabe
 
 
@@ -58,6 +59,7 @@ class EintragDialog(QDialog):
         self._baue_oberflaeche()
         self._fuelle_werte()
         self._aktualisiere_dauer()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

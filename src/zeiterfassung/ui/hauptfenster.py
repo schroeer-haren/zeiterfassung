@@ -17,6 +17,7 @@ from zeiterfassung.ui.statistik_ansicht import StatistikAnsicht
 from zeiterfassung.ui.urlaub_ansicht import UrlaubAnsicht
 from zeiterfassung.ui.tag_ansicht import TagAnsicht
 from zeiterfassung.ui.tastenkuerzel_ansicht import TastenkuerzelAnsicht
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.woche_ansicht import WochenAnsicht
 
 
@@ -56,6 +57,7 @@ class Hauptfenster(QMainWindow):
         self._baue_statusleiste()
         self._verbinde_signale()
         self._starte_automatische_sicherung()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

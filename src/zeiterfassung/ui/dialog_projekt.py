@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from zeiterfassung.domain.modelle import Projekt
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.styling import projektfarbe
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 
 class ProjektDialog(QDialog):
@@ -41,6 +42,7 @@ class ProjektDialog(QDialog):
         self.setMinimumWidth(420)
         self._baue_oberflaeche()
         self._fuelle_werte()
+        mache_tab_erreichbar(self)
 
     def _baue_oberflaeche(self) -> None:
         layout = QVBoxLayout(self)

@@ -40,6 +40,7 @@ from zeiterfassung.konstanten import APP_NAME, BUNDESLAENDER, WOCHENTAGE_KURZ
 from zeiterfassung.pfade import beschreibe_plattform, datenverzeichnis
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.zeit_eingabe import ZeitEingabe
 
 
@@ -78,6 +79,7 @@ class EinrichtungsDialog(QDialog):
         self.setMinimumWidth(660)
         self._baue_oberflaeche()
         self._lade_vorhandene_werte()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

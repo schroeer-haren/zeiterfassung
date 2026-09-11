@@ -30,6 +30,7 @@ from zeiterfassung.services.tastenkuerzel import (
     setze_zurueck,
     speichere_kuerzel,
 )
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.kuerzel_eingabe import KuerzelEingabe
 
 
@@ -98,6 +99,7 @@ class TastenkuerzelAnsicht(QWidget):
         layout.addLayout(knopfzeile)
 
         self.laden()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

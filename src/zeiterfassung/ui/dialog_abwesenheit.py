@@ -37,6 +37,7 @@ from zeiterfassung.db import repo_abwesenheiten
 from zeiterfassung.domain.modelle import HALBTAGE_PRO_TAG, Abwesenheit
 from zeiterfassung.konstanten import AbwesenheitsArt
 from zeiterfassung.services.kontext import Kontext
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 #: Die Arten, die sich hier eintragen lassen — in der Reihenfolge, in der man
 #: sie braucht. Urlaub ist der häufigste Fall und steht deshalb oben.
@@ -66,6 +67,7 @@ class AbwesenheitDialog(QDialog):
         self.setMinimumWidth(420)
         self._baue_oberflaeche()
         self._fuelle_werte()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

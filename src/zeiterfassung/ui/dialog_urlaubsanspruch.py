@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from zeiterfassung.domain.modelle import HALBTAGE_PRO_TAG, Urlaubskonto
 from zeiterfassung.services.kontext import Kontext
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 
 def _tage_feld() -> QDoubleSpinBox:
@@ -49,6 +50,7 @@ class UrlaubsanspruchDialog(QDialog):
         self.setWindowTitle(f"Urlaubsanspruch {konto.jahr}")
         self.setMinimumWidth(420)
         self._baue_oberflaeche()
+        mache_tab_erreichbar(self)
 
     def _baue_oberflaeche(self) -> None:
         layout = QVBoxLayout(self)

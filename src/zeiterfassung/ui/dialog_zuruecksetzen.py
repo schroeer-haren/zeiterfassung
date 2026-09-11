@@ -26,6 +26,7 @@ from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.einstellungen import STANDARD_HOTKEY
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.services.zuruecksetzen import Datenbestand, datenbestand, loesche_alle_daten
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 
 def _zeile(beschriftung: str, wert: str, *, warnen: bool = False) -> QWidget:
@@ -61,6 +62,7 @@ class ZuruecksetzenDialog(QDialog):
         self.setWindowTitle("Alle Daten zurücksetzen")
         self.setMinimumWidth(560)
         self._baue_oberflaeche()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

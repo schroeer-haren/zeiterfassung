@@ -54,6 +54,7 @@ from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.lokalisierung import formatiere_datum
 from zeiterfassung.ui.styling import FARBE_NEGATIV, farbe_fuer_saldo, formatiere_saldo
 from zeiterfassung.ui.widgets.balken_diagramm import Balken, BalkenDiagramm
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.saeulen_diagramm import Saeule, SaeulenDiagramm
 
 EIN_TAG = timedelta(days=1)
@@ -191,6 +192,7 @@ class StatistikAnsicht(QWidget):
         # Nach einem Austausch der Datenbank stimmt sonst nichts mehr, was hier steht.
         bus.daten_neu_geladen.connect(self.aktualisieren)
         self.aktualisieren()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

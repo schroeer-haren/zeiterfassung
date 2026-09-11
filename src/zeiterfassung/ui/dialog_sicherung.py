@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from zeiterfassung.services.backup import liste_sicherungen, sichere_mit_einstellungen
 from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
 from zeiterfassung.services.kontext import Kontext
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 
 def _groesse(bytes_anzahl: int) -> str:
@@ -55,6 +56,7 @@ class SicherungDialog(QDialog):
         self.setMinimumHeight(420)
         self._baue_oberflaeche()
         self.aktualisieren()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from zeiterfassung.konstanten import AbwesenheitsArt
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.services.urlaubszeitraum import beschreibe_zeitraum, trage_zeitraum_ein
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 #: Die Arten, die sich hier eintragen lassen. Urlaub steht oben — der häufige Fall.
 ARTEN = (
@@ -67,6 +68,7 @@ class UrlaubszeitraumDialog(QDialog):
         ende = bis or start
         self.feld_bis.setDate(QDate(ende.year, ende.month, ende.day))
         self._aktualisiere_vorschau()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

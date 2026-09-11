@@ -33,6 +33,7 @@ from zeiterfassung.db import repo_abwesenheiten, repo_urlaubskonto
 from zeiterfassung.domain.modelle import Abwesenheit, Urlaubskonto
 from zeiterfassung.domain.urlaub import berechne_uebersicht
 from zeiterfassung.services.kontext import Kontext
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 #: Die Spalten der Tabelle. „Umfang" steht neben dem Datum, weil es die Angabe
 #: ist, die man beim Überfliegen sucht — halber oder ganzer Tag.
@@ -73,6 +74,7 @@ class UrlaubAnsicht(QWidget):
 
         self._ordne_tabulatorreihenfolge()
         self.aktualisieren()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 

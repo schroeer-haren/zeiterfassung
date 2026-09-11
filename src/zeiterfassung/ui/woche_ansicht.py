@@ -24,6 +24,7 @@ from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.dialog_eintrag import EintragDialog
 from zeiterfassung.ui.lokalisierung import formatiere_datum
 from zeiterfassung.ui.styling import farbe_fuer_saldo, formatiere_saldo, gedaempfte_farbe_aktuell
+from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 
 #: Die Spalten der Tagestabellen — dieselben wie in der Tagesansicht.
 SPALTEN = ("Von", "Bis", "Dauer", "Projekt", "Notiz")
@@ -239,6 +240,7 @@ class WochenAnsicht(QWidget):
         bus.daten_neu_geladen.connect(self.aktualisieren)
 
         self.aktualisieren()
+        mache_tab_erreichbar(self)
 
     # -- Aufbau ---------------------------------------------------------------
 
