@@ -23,6 +23,36 @@ uv tool install .             # als Kommando "zeiterfassung" installieren
 - **Statistiken** und **Excel-Export**
 - **Datensicherung** automatisch und von Hand
 - **Tray-Icon**, **globaler Hotkey** und **Autostart**
+- **Darstellung** nach Wahl des Systems, hell oder dunkel
+- **Vollständig mit der Tastatur bedienbar**, mit umstellbaren Kürzeln
+
+## Bedienung mit der Tastatur
+
+Alle Aktionen liegen im Menü und haben ein Kürzel. Die Kürzel lassen sich auf der
+Seite *Tastenkürzel* ändern; angezeigt werden sie in der Schreibweise des Systems —
+`⌘` unter macOS, `Strg` sonst. Ein leeres Feld nimmt der Aktion ihr Kürzel, sie
+bleibt aber im Menü erreichbar.
+
+| Kürzel | Wirkung |
+|---|---|
+| `⌘N` | Neuen Eintrag erfassen |
+| `⌘E` | Ausgewählten Eintrag bearbeiten |
+| `⌘⌫` | Ausgewählten Eintrag löschen |
+| `⌘T` | Zum heutigen Tag springen |
+| `⌘←` / `⌘→` | Einen Tag zurück oder vor |
+| `⌘↑` / `⌘↓` | Eine Woche zurück oder vor |
+| `⌘1` … `⌘5` | Direkt zum jeweiligen Reiter |
+| `⌘⇧N` | Neues Projekt anlegen |
+| `⌘S` | Sicherung anlegen |
+| `⌘⇧K` | Diese Übersicht öffnen |
+| `⌘Q` | Beenden |
+
+In den Tabellen bewegen die Pfeiltasten die Auswahl, die Tabulatortaste springt
+weiter, `Umschalt`+Pfeil markiert einen Bereich, und die Eingabetaste öffnet den
+markierten Eintrag — wie man es aus einer Tabellenkalkulation kennt.
+
+Der Fokus ist überall deutlich hervorgehoben, damit beim Arbeiten mit der Tastatur
+erkennbar bleibt, wo man gerade steht.
 
 ## Wo liegen die Daten
 

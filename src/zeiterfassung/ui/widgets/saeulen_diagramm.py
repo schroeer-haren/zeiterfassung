@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 
 from zeiterfassung.domain.skala import achsen_ticks, position, wertebereich
@@ -44,13 +44,17 @@ class SaeulenDiagramm(DiagrammWidget):
         self._einheit = einheit
         self.update()
 
-    def minimumSizeHint(self):  # noqa: N802 — Qt-Vorgabe
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt-Vorgabe
+        """Die kleinste sinnvolle Größe.
+
+        Je Säule wird eine Mindestbreite reserviert, damit die Beschriftungen darunter
+        Platz haben. Bewusst ohne Rückgriff auf ``super()`` — die Basisklasse greift
+        auf ``sizeHint`` zu, und ein gegenseitiger Aufruf endet in einer Endlosschleife.
+        """
         breite = max(240, len(self._saeulen) * self.MINDESTBREITE + self.RAND_LINKS + self.RAND_RECHTS)
-        return super().minimumSizeHint().expandedTo(self.sizeHint().expandedTo(self.minimumSizeHint()))
+        return QSize(breite, 180)
 
-    def sizeHint(self):  # noqa: N802 — Qt-Vorgabe
-        from PySide6.QtCore import QSize
-
+    def sizeHint(self) -> QSize:  # noqa: N802 — Qt-Vorgabe
         return QSize(max(320, len(self._saeulen) * self.MINDESTBREITE), 220)
 
     def zeichne(self, maler: QPainter) -> None:
