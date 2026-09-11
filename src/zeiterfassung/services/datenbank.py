@@ -107,3 +107,34 @@ def oeffne_datenbank(
         migriert=version != vorherige_version,
         sicherung=sicherung,
     )
+
+
+def stelle_wieder_her_und_aktualisiere(
+    sicherung: Path,
+    *,
+    ziel: Path | None = None,
+    sicherungsordner: Path | None = None,
+) -> StartErgebnis:
+    """Spielt eine Sicherung ein und bringt sie auf den Schemastand des Programms.
+
+    Einspielen und Migrieren gehören zusammen: Eine Sicherung kann aus einer
+    älteren Programmversion stammen. Würde nur die Datei zurückkopiert, läge danach
+    eine Datenbank mit veraltetem Schema auf der Platte — und jede Sitzung, die
+    nicht sofort neu startet, arbeitet darauf.
+
+    Der Aufrufer muss sicherstellen, dass keine offene Verbindung mehr auf die
+    Zieldatei zeigt. Die zurückgegebene Verbindung ist bereits geschlossen; das
+    Ergebnis beschreibt, was mit dem eingespielten Stand geschehen ist.
+    """
+    from zeiterfassung.pfade import datenbank_pfad
+    from zeiterfassung.services.backup import stelle_wieder_her
+
+    ziel = ziel or datenbank_pfad()
+    stelle_wieder_her(sicherung, ziel=ziel)
+
+    # Über den regulären Weg öffnen: Er sichert vor der Migration und wendet die
+    # ausstehenden Schritte an. Scheitert die Migration, liegt der eingespielte
+    # Stand als „vor-migration"-Sicherung daneben und ist nicht verloren.
+    conn, ergebnis = oeffne_datenbank(ziel, sicherungsordner=sicherungsordner)
+    conn.close()
+    return ergebnis

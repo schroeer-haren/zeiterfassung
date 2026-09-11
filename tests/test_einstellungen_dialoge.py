@@ -15,6 +15,8 @@ import os
 
 import pytest
 
+from PySide6.QtWidgets import QMessageBox
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
@@ -154,6 +156,36 @@ class TestGefahrenzone:
         assert repo_projekte.alle(conn) == []
         assert repo_eintraege.fuer_zeitraum(conn, date(2020, 1, 1), date(2030, 1, 1)) == []
 
+    def test_der_hotkey_wird_danach_abgemeldet(self, ansicht, monkeypatch):
+        """Nach dem Zurücksetzen gilt die Vorgabe — und die ist: kein Hotkey.
+
+        Die Einstellung verschwindet aus der Datenbank, der laufende Hotkey-Dienst
+        merkt davon aber nichts. Ohne dieses Signal bliebe eine Tastenkombination
+        aktiv, die es laut Einstellungen gar nicht mehr gibt.
+        """
+        from PySide6.QtWidgets import QDialog
+
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.ui import dialog_zuruecksetzen as modul
+        from zeiterfassung.ui.dialog_zuruecksetzen import BESTAETIGUNGSWORT
+
+        einstellungen.speichere_globalen_hotkey(ansicht.kontext.conn, "<Control><Alt>T")
+
+        gemeldet = []
+        ansicht.kontext.bus.globaler_hotkey_geaendert.connect(gemeldet.append)
+
+        def statt_exec(dialog):
+            dialog.feld_bestaetigung.setText(BESTAETIGUNGSWORT)
+            dialog.schalter_sicherung.setChecked(True)
+            dialog.knopf_loeschen.click()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(modul.ZuruecksetzenDialog, "exec", statt_exec)
+        ansicht.knopf_zuruecksetzen.click()
+
+        assert gemeldet == [""], "der Hotkey-Dienst wurde nicht auf die Vorgabe gesetzt"
+        assert einstellungen.lade_globalen_hotkey(ansicht.kontext.conn) == ""
+
     def test_die_sicherungen_ueberleben_das_zuruecksetzen(self, ansicht, monkeypatch, tmp_path):
         """Das Versprechen des Dialogs, nachgeprüft.
 
@@ -230,6 +262,115 @@ class TestSicherungsdialog:
                 assert dialog.knopf_einspielen.isEnabled() is False
         finally:
             dialog.deleteLater()
+
+    def test_die_anwendung_wird_wirklich_neu_gestartet(self, ansicht, monkeypatch):
+        """„Die Anwendung startet jetzt neu" muss auch stimmen.
+
+        Der Dialog hat das früher nur angekündigt und sich dann beendet. Der Nutzer
+        saß danach vor einem leeren Bildschirm, ohne dass etwas passierte.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        from zeiterfassung.services import installation
+        from zeiterfassung.ui.dialog_sicherung import SicherungDialog
+
+        gerufen = []
+        monkeypatch.setattr(
+            installation, "starte_eingerichtete", lambda: gerufen.append(True) or None
+        )
+        monkeypatch.setattr(QApplication.instance(), "quit", lambda: gerufen.append("beendet"))
+
+        dialog = SicherungDialog(ansicht.kontext, eltern=ansicht)
+        try:
+            dialog._starte_neu()
+        finally:
+            dialog.deleteLater()
+
+        assert gerufen == [True, "beendet"], "es wurde nicht neu gestartet"
+
+    def test_ohne_eingerichtete_fassung_wird_der_neustart_erklärt(self, ansicht, monkeypatch):
+        """Läuft die Anwendung aus dem Quellordner, gibt es nichts zu starten."""
+        from zeiterfassung.services import installation
+        from zeiterfassung.ui.dialog_sicherung import SicherungDialog
+
+        monkeypatch.setattr(
+            installation, "starte_eingerichtete", lambda: "kein Kommando vorhanden"
+        )
+        gemeldet = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *args, **kwargs: gemeldet.append(args[2] if len(args) > 2 else ""),
+        )
+
+        dialog = SicherungDialog(ansicht.kontext, eltern=ansicht)
+        try:
+            dialog._starte_neu()
+        finally:
+            dialog.deleteLater()
+
+        assert any("neu starten" in text.lower() for text in gemeldet)
+
+
+class TestMeldungNachDemEinspielen:
+    """Was nach dem Einspielen berichtet wird.
+
+    Holt jemand eine Sicherung aus einer älteren Version zurück, wurden dabei
+    Migrationen nachgeholt. Das gehört gesagt — sonst wundert man sich über einen
+    Stand, der anders aussieht als erwartet.
+    """
+
+    @staticmethod
+    def _dialog(ansicht):
+        from zeiterfassung.ui.dialog_sicherung import SicherungDialog
+
+        return SicherungDialog(ansicht.kontext, eltern=ansicht)
+
+    def test_ohne_migration_bleibt_die_meldung_schlicht(self, ansicht):
+        from zeiterfassung.services.datenbank import StartErgebnis
+
+        dialog = self._dialog(ansicht)
+        try:
+            text = dialog._meldung(
+                StartErgebnis(version=1, vorherige_version=1, migriert=False)
+            )
+        finally:
+            dialog.deleteLater()
+
+        assert "Die Sicherung wurde eingespielt." in text
+        assert "älteren Programmversion" not in text
+        assert "neu" in text.lower()
+
+    def test_mit_migration_wird_sie_erwähnt(self, ansicht):
+        from zeiterfassung.services.datenbank import StartErgebnis
+
+        dialog = self._dialog(ansicht)
+        try:
+            text = dialog._meldung(
+                StartErgebnis(version=2, vorherige_version=1, migriert=True)
+            )
+        finally:
+            dialog.deleteLater()
+
+        assert "älteren Programmversion" in text
+        assert "1" in text and "2" in text
+        assert "Migrationen wurden nachgeholt" in text
+
+    def test_eine_vorherige_sicherung_wird_genannt(self, ansicht, tmp_path):
+        from zeiterfassung.services.datenbank import StartErgebnis
+
+        sicherung = tmp_path / "vor-migration-v1_2026-09-11_120000.db"
+        dialog = self._dialog(ansicht)
+        try:
+            text = dialog._meldung(
+                StartErgebnis(
+                    version=2, vorherige_version=1, migriert=True, sicherung=sicherung
+                )
+            )
+        finally:
+            dialog.deleteLater()
+
+        assert sicherung.name in text
 
 
 def modul_knopf():

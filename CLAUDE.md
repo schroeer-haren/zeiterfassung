@@ -108,6 +108,24 @@ Weiterarbeiten würde Spalten überschreiben, die dieses Programm nicht kennt.
 liegen Teile der Daten in der `-wal`-Datei. Beim Einspielen müssen `-wal` und `-shm`
 gelöscht werden, sonst mischt SQLite alte Transaktionen ein.
 
+**Einspielen und Migrieren gehören zusammen.** Eine Sicherung kann aus einer älteren
+Programmversion stammen; würde nur die Datei zurückkopiert, läge danach ein veraltetes
+Schema auf der Platte. Deshalb läuft das Einspielen über
+`services/datenbank.stelle_wieder_her_und_aktualisiere` und nicht über
+`backup.stelle_wieder_her` allein. Vor der Nachmigration wird der eingespielte Stand
+erneut gesichert.
+
+**Bei einer `QDialogButtonBox` löst ein Knopf mit `DestructiveRole` kein
+`accepted`-Signal aus.** Die Box meldet nur `AcceptRole` und `YesRole` als „accepted".
+Ein destruktiver Knopf, der an `accepted` hängt, tut beim Drücken nichts — er muss an
+sein eigenes `clicked` angeschlossen werden.
+
+**Zurücksetzen leert die Tabellen, nicht das Schema** (`services/zuruecksetzen.py`).
+Ein Neuanlegen würde die Migrationen erneut laufen lassen. Die **Sicherungen bleiben
+erhalten** — sie sind die einzige Rückversicherung, wenn jemand den Schritt bereut.
+Jede Änderung dort muss diesen Punkt erhalten; `tests/test_einstellungen_dialoge.py`
+hält ihn fest.
+
 **Der Hotkey-Listener läuft in einem eigenen Thread.** Von dort niemals direkt eine
 Qt-Methode aufrufen — immer `QMetaObject.invokeMethod(..., Qt.ConnectionType.QueuedConnection)`
 mit einem parameterlosen Slot.

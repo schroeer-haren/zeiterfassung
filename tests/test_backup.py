@@ -12,6 +12,8 @@ from datetime import date
 import pytest
 
 from zeiterfassung.db import repo_eintraege, repo_projekte, verbindung
+from zeiterfassung.db.migrationen import aktuelle_version, migriere
+from zeiterfassung.db.schema import SCHEMA_VERSION
 from zeiterfassung.domain.modelle import Projekt, Zeiteintrag
 from zeiterfassung.services.backup import (
     erstelle_sicherung,
@@ -167,3 +169,227 @@ class TestWiederherstellen:
     def test_fehlende_sicherung_wirft(self, tmp_path):
         with pytest.raises(Exception):
             stelle_wieder_her(tmp_path / "gibtsnicht.db", ziel=tmp_path / "ziel.db")
+
+
+class TestAeltereSchemaversion:
+    """Eine Sicherung kann aus einer älteren Programmversion stammen.
+
+    Dann hat sie eine kleinere Schemaversion als das laufende Programm. Nach dem
+    Einspielen müssen die ausstehenden Migrationen laufen — sonst arbeitet die
+    Anwendung auf einem Schema, das sie nicht kennt, und verliert beim ersten
+    Schreiben Daten.
+
+    Nachgestellt wird der alte Stand hier, indem das Migrationsprotokoll aus der
+    Sicherung entfernt wird. Die Tabellen bleiben stehen, die Datenbank weiß aber
+    nichts mehr davon, dass die Migration schon einmal lief — genau das ist der
+    Zustand einer Datei aus einer Version ohne Migrationsprotokoll.
+    """
+
+    @pytest.fixture
+    def alte_sicherung(self, tmp_path):
+        """Eine Sicherung mit Daten und einer geleerten Versionsangabe."""
+        pfad = tmp_path / "zeiterfassung.db"
+        conn = verbindung.oeffne(pfad)
+        migriere(conn)
+        projekt = repo_projekte.anlegen(conn, Projekt(name="Webseite"))
+        repo_eintraege.anlegen(
+            conn,
+            Zeiteintrag(
+                datum=date(2026, 9, 7), start_min=480, ende_min=660, projekt_id=projekt.id
+            ),
+        )
+        sicherung = erstelle_sicherung(conn=conn, ziel_ordner=tmp_path / "backups")
+        conn.close()
+
+        # Das Protokoll entfernen: Die Datei sieht jetzt aus wie eine, die vor
+        # Einführung der Migrationen geschrieben wurde.
+        roh = verbindung.oeffne(sicherung)
+        try:
+            with roh:
+                roh.execute("DELETE FROM schema_version")
+            assert aktuelle_version(roh) == 0
+        finally:
+            roh.close()
+
+        return pfad, sicherung
+
+    def test_der_alte_stand_hat_wirklich_eine_kleinere_version(self, alte_sicherung):
+        """Erst prüfen, dass das Szenario überhaupt stimmt."""
+        _, sicherung = alte_sicherung
+        roh = verbindung.oeffne(sicherung)
+        try:
+            assert aktuelle_version(roh) == 0
+            assert aktuelle_version(roh) < SCHEMA_VERSION
+        finally:
+            roh.close()
+
+    def test_migrationen_laufen_beim_oeffnen_nach(self, alte_sicherung):
+        pfad, sicherung = alte_sicherung
+        stelle_wieder_her(sicherung, ziel=pfad)
+
+        wieder = verbindung.oeffne(pfad)
+        try:
+            assert aktuelle_version(wieder) < SCHEMA_VERSION, "Vorbedingung verletzt"
+        finally:
+            wieder.close()
+
+        # Und jetzt der Weg, den die Anwendung beim Start nimmt.
+        from zeiterfassung.services.datenbank import oeffne_datenbank
+
+        conn, _ = oeffne_datenbank(pfad)
+        try:
+            assert aktuelle_version(conn) == SCHEMA_VERSION
+        finally:
+            conn.close()
+
+    def test_die_daten_ueberleben_die_nachgeholte_migration(self, alte_sicherung):
+        """Eine Migration darf beim Nachholen nichts wegwerfen."""
+        pfad, sicherung = alte_sicherung
+        stelle_wieder_her(sicherung, ziel=pfad)
+
+        from zeiterfassung.services.datenbank import oeffne_datenbank
+
+        conn, _ = oeffne_datenbank(pfad)
+        try:
+            assert len(repo_projekte.alle(conn)) == 1
+            assert (
+                len(repo_eintraege.fuer_zeitraum(conn, date(2026, 9, 1), date(2026, 9, 30))) == 1
+            )
+        finally:
+            conn.close()
+
+    def test_die_datenbank_ist_danach_normal_benutzbar(self, alte_sicherung):
+        pfad, sicherung = alte_sicherung
+        stelle_wieder_her(sicherung, ziel=pfad)
+
+        from zeiterfassung.services.datenbank import oeffne_datenbank
+
+        conn, _ = oeffne_datenbank(pfad)
+        try:
+            neu = repo_projekte.anlegen(conn, Projekt(name="Nach der Migration"))
+            assert neu.id is not None
+            assert len(repo_projekte.alle(conn)) == 2
+        finally:
+            conn.close()
+
+
+class TestEinspielenUndAktualisieren:
+    """Einspielen und Migrieren gehören zusammen.
+
+    Zwischen dem Einspielen und dem nächsten Programmstart liegt auf der Platte
+    eine Datenbank mit veraltetem Schema. Wer in diesem Moment die Anwendung nicht
+    neu startet — oder sie aus einer anderen Sitzung heraus öffnet —, arbeitet auf
+    einem Schema, das das Programm nicht kennt. Deshalb bringt das Einspielen den
+    Stand selbst auf die aktuelle Version.
+    """
+
+    @pytest.fixture
+    def alte_sicherung(self, tmp_path):
+        from zeiterfassung.services.backup import erstelle_sicherung
+
+        pfad = tmp_path / "zeiterfassung.db"
+        conn = verbindung.oeffne(pfad)
+        migriere(conn)
+        projekt = repo_projekte.anlegen(conn, Projekt(name="Webseite"))
+        repo_eintraege.anlegen(
+            conn,
+            Zeiteintrag(
+                datum=date(2026, 9, 7), start_min=480, ende_min=660, projekt_id=projekt.id
+            ),
+        )
+        sicherung = erstelle_sicherung(conn=conn, ziel_ordner=tmp_path / "backups")
+        conn.close()
+
+        roh = verbindung.oeffne(sicherung)
+        try:
+            with roh:
+                roh.execute("DELETE FROM schema_version")
+        finally:
+            roh.close()
+        return pfad, sicherung
+
+    def test_der_stand_auf_der_platte_ist_danach_aktuell(self, alte_sicherung):
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        pfad, sicherung = alte_sicherung
+        stelle_wieder_her_und_aktualisiere(sicherung, ziel=pfad)
+
+        auf_der_platte = verbindung.oeffne(pfad)
+        try:
+            assert aktuelle_version(auf_der_platte) == SCHEMA_VERSION
+        finally:
+            auf_der_platte.close()
+
+    def test_die_migration_wird_gemeldet(self, alte_sicherung):
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        pfad, sicherung = alte_sicherung
+        ergebnis = stelle_wieder_her_und_aktualisiere(sicherung, ziel=pfad)
+
+        assert ergebnis.migriert is True
+        assert ergebnis.vorherige_version == 0
+        assert ergebnis.version == SCHEMA_VERSION
+
+    def test_die_daten_ueberstehen_das_einspielen(self, alte_sicherung):
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        pfad, sicherung = alte_sicherung
+        stelle_wieder_her_und_aktualisiere(sicherung, ziel=pfad)
+
+        conn = verbindung.oeffne(pfad)
+        try:
+            assert len(repo_projekte.alle(conn)) == 1
+            assert (
+                len(repo_eintraege.fuer_zeitraum(conn, date(2026, 9, 1), date(2026, 9, 30))) == 1
+            )
+        finally:
+            conn.close()
+
+    def test_vor_der_nachgeholten_migration_wird_gesichert(self, alte_sicherung):
+        """Falls die Migration schiefgeht, muss der eingespielte Stand zu retten sein."""
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        pfad, sicherung = alte_sicherung
+        ergebnis = stelle_wieder_her_und_aktualisiere(sicherung, ziel=pfad)
+
+        assert ergebnis.sicherung is not None
+        assert ergebnis.sicherung.exists()
+        assert "vor-migration" in ergebnis.sicherung.name
+
+        # Und ihr Inhalt ist der eingespielte Stand, nicht der leere.
+        kopie = verbindung.oeffne(ergebnis.sicherung)
+        try:
+            assert len(repo_projekte.alle(kopie)) == 1
+        finally:
+            kopie.close()
+
+    def test_eine_aktuelle_sicherung_bleibt_unveraendert(self, tmp_path):
+        """Der Normalfall: Einspielen einer Sicherung aus derselben Version."""
+        from zeiterfassung.services.backup import erstelle_sicherung
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        pfad = tmp_path / "zeiterfassung.db"
+        conn = verbindung.oeffne(pfad)
+        migriere(conn)
+        repo_projekte.anlegen(conn, Projekt(name="Webseite"))
+        sicherung = erstelle_sicherung(conn=conn, ziel_ordner=tmp_path / "backups")
+        conn.close()
+
+        ergebnis = stelle_wieder_her_und_aktualisiere(sicherung, ziel=pfad)
+
+        assert ergebnis.migriert is False
+        assert ergebnis.version == SCHEMA_VERSION
+
+        wieder = verbindung.oeffne(pfad)
+        try:
+            assert len(repo_projekte.alle(wieder)) == 1
+        finally:
+            wieder.close()
+
+    def test_eine_fehlende_sicherung_wirft(self, tmp_path):
+        from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
+
+        with pytest.raises(Exception):
+            stelle_wieder_her_und_aktualisiere(
+                tmp_path / "gibtsnicht.db", ziel=tmp_path / "ziel.db"
+            )

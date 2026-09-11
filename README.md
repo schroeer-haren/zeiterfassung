@@ -240,8 +240,12 @@ umgestellten Ordner, wäre der Pfad nicht mehr auffindbar.
 
 ## Datensicherung
 
-- **Beim Start und automatisch** im eingestellten Abstand, dazu von Hand über `⌘S`
-  oder *Einstellungen → Datensicherung → Jetzt sichern*.
+Alles rund um Sicherungen liegt in *Einstellungen → Datensicherung → Sicherungen
+anzeigen …*. Der Dialog zeigt jede Sicherung mit Zeitpunkt, Größe und Dateinamen und
+bietet drei Handlungen: **Jetzt sichern**, **Einspielen …** und **Ordner öffnen**.
+Der Ordner lässt sich auch direkt aus den Einstellungen öffnen.
+
+- **Beim Start und automatisch** im eingestellten Abstand, dazu von Hand über `⌘S`.
 - **Vor jeder Schemaänderung** legt die Anwendung von selbst eine Sicherung an,
   bevor sie die Datenbank fortschreibt.
 - Gesichert wird über die Sicherungsfunktion von SQLite, nicht durch Kopieren der
@@ -249,6 +253,31 @@ umgestellten Ordner, wäre der Pfad nicht mehr auffindbar.
 - Aufbewahrt werden die letzten 30 Sicherungen; ältere werden entfernt.
 - Beim Einspielen wird der bisherige Stand beiseitegelegt, damit sich ein
   versehentliches Wiederherstellen rückgängig machen lässt.
+
+### Eine Sicherung aus einer älteren Version einspielen
+
+Eine Sicherung kann aus einer Programmversion stammen, deren Schema einen Schritt
+zurückliegt. Nach dem Einspielen bringt die Anwendung den Stand deshalb **sofort
+selbst** auf die aktuelle Schemaversion — noch bevor sie neu startet. Vor dieser
+Nachmigration wird der eingespielte Stand erneut gesichert; geht die Migration
+schief, liegt er als `vor-migration-…db` daneben.
+
+Die Meldung nach dem Einspielen sagt, ob und von welcher Version migriert wurde.
+Danach startet die Anwendung neu.
+
+## Alle Daten zurücksetzen
+
+*Einstellungen → Alle Daten zurücksetzen* — die gefährlichste Stelle der Anwendung,
+abgesetzt durch roten Rahmen. Der Dialog zeigt zuerst, **was** verloren geht
+(Projekte, Zeiteinträge, Abwesenheiten, Urlaubskonten, Einstellungen), und verlangt
+dann das eingetippte Wort `LÖSCHEN` plus ein Häkchen. Erst dann wird der Löschknopf
+bedienbar.
+
+**Die Sicherungen bleiben dabei erhalten.** Sie liegen als Dateien neben der Datenbank
+und werden nicht angefasst — falls der Schritt bereut wird, lässt sich der letzte
+Stand über *Datensicherung* wieder einspielen. Geleert werden die Tabellen, nicht das
+Schema: Ein Neuanlegen würde die Migrationen erneut laufen lassen. Der zurückgesetzte
+Bestand ist danach wie am ersten Tag.
 
 ## Wenn die Oberfläche nicht startet
 

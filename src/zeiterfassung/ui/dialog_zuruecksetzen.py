@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from zeiterfassung.konstanten import APP_NAME
 from zeiterfassung.services.backup import liste_sicherungen
+from zeiterfassung.services.einstellungen import STANDARD_HOTKEY
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.services.zuruecksetzen import Datenbestand, datenbestand, loesche_alle_daten
 
@@ -205,6 +206,12 @@ class ZuruecksetzenDialog(QDialog):
         self.kontext.bus.projekte_geaendert.emit()
         self.kontext.bus.abwesenheiten_geaendert.emit()
         self.kontext.bus.einstellungen_geaendert.emit()
+
+        # Der globale Hotkey steht jetzt wieder auf seiner Vorgabe. Der laufende
+        # Dienst merkt das nicht von selbst — ohne dieses Signal bliebe eine
+        # Tastenkombination aktiv, die es laut Einstellungen nicht mehr gibt.
+        self.kontext.bus.globaler_hotkey_geaendert.emit(STANDARD_HOTKEY)
+
         self.kontext.bus.daten_neu_geladen.emit()
 
         self.accept()

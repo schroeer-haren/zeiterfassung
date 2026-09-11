@@ -26,7 +26,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from zeiterfassung.services.backup import STANDARD_BEHALTEN, erstelle_sicherung, liste_sicherungen, stelle_wieder_her
+from zeiterfassung.services.backup import (
+    STANDARD_BEHALTEN,
+    erstelle_sicherung,
+    liste_sicherungen,
+)
+from zeiterfassung.services.datenbank import stelle_wieder_her_und_aktualisiere
 from zeiterfassung.services.kontext import Kontext
 
 
@@ -189,25 +194,57 @@ class SicherungDialog(QDialog):
         if antwort != QMessageBox.StandardButton.Yes:
             return
 
-        from zeiterfassung.pfade import datenbank_pfad
-
         try:
             # Die Verbindung muss geschlossen sein, sonst überschreibt man ihr die
             # Datei unter den Füßen weg.
             self.kontext.schliessen()
-            stelle_wieder_her(sicherung, ziel=datenbank_pfad())
+            ergebnis = stelle_wieder_her_und_aktualisiere(sicherung)
         except Exception as fehler:  # noqa: BLE001
             QMessageBox.critical(self, "Sicherung einspielen", f"Fehlgeschlagen:\n\n{fehler}")
             return
 
         self._neu_gestartet = True
-        QMessageBox.information(
-            self,
-            "Sicherung einspielen",
-            "Die Sicherung wurde eingespielt. Die Anwendung startet jetzt neu.",
-        )
+        QMessageBox.information(self, "Sicherung einspielen", self._meldung(ergebnis))
+
+        # Wirklich neu starten und nicht nur beenden: Der Nutzer hat gerade seine
+        # Daten zurückgeholt und soll nicht vor einem leeren Bildschirm sitzen.
+        self._starte_neu()
+
+    def _meldung(self, ergebnis) -> str:
+        """Was nach dem Einspielen zu berichten ist.
+
+        Stammte die Sicherung aus einer älteren Programmversion, wurden dabei
+        Migrationen nachgeholt. Das gehört gesagt — es erklärt, warum der
+        wiederhergestellte Stand anders aussieht als erwartet.
+        """
+        text = "Die Sicherung wurde eingespielt."
+        if ergebnis.migriert:
+            text += (
+                f"\n\nSie stammt aus einer älteren Programmversion (Schema "
+                f"{ergebnis.vorherige_version} statt {ergebnis.version}). Die "
+                "ausstehenden Migrationen wurden nachgeholt."
+            )
+        if ergebnis.sicherung is not None:
+            text += f"\n\nDer eingespielte Stand wurde vorher gesichert:\n{ergebnis.sicherung.name}"
+        return text + "\n\nDie Anwendung startet jetzt neu."
+
+    def _starte_neu(self) -> None:
+        """Startet die eingerichtete Fassung neu und beendet diese hier.
+
+        Läuft die Anwendung noch aus dem Quellordner, gibt es kein Kommando zum
+        Starten — dann wird wenigstens gesagt, was zu tun ist.
+        """
         from PySide6.QtWidgets import QApplication
 
+        from zeiterfassung.services import installation
+
+        fehler = installation.starte_eingerichtete()
+        if fehler is not None:
+            QMessageBox.information(
+                self,
+                "Sicherung einspielen",
+                "Bitte die Anwendung jetzt von Hand neu starten.",
+            )
         QApplication.instance().quit()
 
     def _oeffne_ordner(self) -> None:
