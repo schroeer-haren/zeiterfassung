@@ -97,12 +97,6 @@ class EinrichtungsDialog(QDialog):
         hinweis.setEnabled(False)
         layout.addWidget(hinweis)
 
-        # Nur wenn die Anwendung aus dem Quellordner läuft und noch nicht
-        # eingerichtet ist: Das ist der Fall bei „uv run zeiterfassung“.
-        karte_installation = self._karte_installation()
-        if karte_installation is not None:
-            layout.addWidget(karte_installation)
-
         layout.addWidget(self._karte_arbeitszeit())
         layout.addWidget(self._karte_uebliche_zeiten())
         layout.addWidget(self._karte_betrieb())
@@ -121,103 +115,6 @@ class EinrichtungsDialog(QDialog):
         knoepfe.rejected.connect(self.reject)
         knoepfe.accepted.connect(self._richte_ein)
         layout.addWidget(knoepfe)
-
-    def _karte_installation(self) -> QFrame | None:
-        """Der Hinweis, die Anwendung als Kommando einzurichten.
-
-        Erscheint nur, wenn die Anwendung direkt aus dem Quellordner läuft und noch
-        nicht eingerichtet ist — also bei ``uv run zeiterfassung``. Ohne diesen
-        Schritt bliebe sie auf diese eine Sitzung beschränkt, und der automatische
-        Start ließe sich gar nicht einrichten: Der Anmeldung fehlt der Pfad.
-        """
-        from zeiterfassung.services import installation
-
-        if installation.ist_eingerichtet() or not installation.laeuft_aus_quellordner():
-            return None
-
-        layout, karte = _karte(
-            "Zuerst: die Zeiterfassung einrichten",
-            "Sie läuft gerade direkt aus dem Quellordner — nur diese eine Sitzung "
-            "lang. Eingerichtet lässt sie sich von überall starten, und erst dann "
-            "ist der automatische Start möglich. Dabei wird sie auch in die Suche "
-            "des Systems eingetragen, sodass sie sich über Spotlight, das Startmenü "
-            "oder die Anwendungsübersicht finden lässt. Das dauert ein paar "
-            "Sekunden; danach startet die Anwendung einmal neu.",
-            self,
-        )
-
-        zeile = QHBoxLayout()
-        self.knopf_installieren = QPushButton("Jetzt einrichten")
-        self.knopf_installieren.setDefault(True)
-        self.knopf_installieren.clicked.connect(self._installiere)
-        zeile.addWidget(self.knopf_installieren)
-
-        self.knopf_ueberspringen = QPushButton("Überspringen")
-        self.knopf_ueberspringen.setToolTip(
-            "Die Anwendung läuft dann nur, solange sie aus dem Quellordner "
-            "gestartet wird."
-        )
-        self.knopf_ueberspringen.clicked.connect(self._installation_ueberspringen)
-        zeile.addWidget(self.knopf_ueberspringen)
-        zeile.addStretch()
-        layout.addLayout(zeile)
-
-        self.anzeige_installation = QLabel()
-        self.anzeige_installation.setWordWrap(True)
-        layout.addWidget(self.anzeige_installation)
-
-        return karte
-
-    def _installation_ueberspringen(self) -> None:
-        """Blendet den Installationshinweis aus."""
-        if self.knopf_installieren.parent() is not None:
-            self.knopf_installieren.parent().setVisible(False)
-        self.knopf_installieren.setEnabled(False)
-
-    def _installiere(self) -> None:
-        """Richtet die Anwendung ein und startet die eingerichtete Fassung.
-
-        Danach beendet sich dieser Prozess: Zwei Instanzen würden sich um dieselbe
-        Datenbank streiten, und die Sperre ließe ohnehin nur eine zu.
-        """
-        from PySide6.QtWidgets import QApplication
-
-        from zeiterfassung.services import installation
-
-        self.knopf_installieren.setEnabled(False)
-        self.knopf_ueberspringen.setEnabled(False)
-        self.anzeige_installation.setText("Wird eingerichtet …")
-        QApplication.processEvents()
-
-        meldung = installation.installiere()
-        if meldung is not None:
-            self.anzeige_installation.setText(f'<span style="color:#EF4444">{meldung}</span>')
-            self.anzeige_installation.setTextFormat(Qt.TextFormat.RichText)
-            self.knopf_installieren.setEnabled(True)
-            self.knopf_ueberspringen.setEnabled(True)
-            return
-
-        self.anzeige_installation.setText("Wird in die Suche des Systems eingetragen …")
-        QApplication.processEvents()
-
-        # Erst jetzt, nicht vorher: Der Eintrag zeigt auf das Kommando, und das gibt
-        # es erst seit dem Schritt darüber. Scheitert er, ist die Anwendung trotzdem
-        # eingerichtet — das wird gesagt, aber die Einrichtung läuft weiter.
-        verknuepfung = installation.richte_verknuepfung_ein()
-
-        fehler = installation.starte_eingerichtete()
-        if fehler is not None:
-            self.anzeige_installation.setText(f'<span style="color:#EF4444">{fehler}</span>')
-            self.anzeige_installation.setTextFormat(Qt.TextFormat.RichText)
-            self.knopf_installieren.setEnabled(True)
-            self.knopf_ueberspringen.setEnabled(True)
-            return
-
-        # Die eingerichtete Fassung übernimmt; sie zeigt die Einrichtung erneut,
-        # weil noch nichts gespeichert wurde.
-        self.anzeige_installation.setText("Eingerichtet — die Anwendung startet neu …")
-        QApplication.processEvents()
-        QApplication.instance().quit()
 
     def _karte_arbeitszeit(self) -> QFrame:
         layout, karte = _karte(

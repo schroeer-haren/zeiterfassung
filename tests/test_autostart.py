@@ -73,6 +73,41 @@ class TestErmittleProgramm:
         assert programm == interpret
         assert argumente == ["-m", "zeiterfassung"]
 
+    def test_im_buendel_ist_das_programm_die_app_selbst(self, tmp_path, monkeypatch):
+        """In einem gebündelten Programm gibt es keinen Interpreter zum Aufrufen.
+
+        ``sys.executable`` zeigt dort auf die Anwendung selbst. Hinge man ``-m
+        zeiterfassung`` an, bekäme das eingefrorene Programm dieses Argument zu
+        sehen — es würde als Dateiname gedeutet, und der Start scheiterte beim
+        Anmelden, ohne dass jemand dabei ist, der es bemerkt.
+        """
+        from zeiterfassung.system import autostart
+
+        programm = tmp_path / "Zeiterfassung"
+        programm.write_text("#!/bin/sh\n", encoding="utf-8")
+
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+
+        gefunden, argumente = autostart.ermittle_programm(programm)
+
+        assert gefunden == programm
+        assert argumente == [], f"dem Bündel wurden Argumente angehängt: {argumente}"
+
+    def test_im_buendel_wird_kein_launcher_nebenan_gesucht(self, tmp_path, monkeypatch):
+        """Sonst würde ein zufällig danebenliegendes Programm gestartet."""
+        from zeiterfassung.system import autostart
+
+        programm = tmp_path / "Zeiterfassung"
+        programm.write_text("#!/bin/sh\n", encoding="utf-8")
+        (tmp_path / "zeiterfassung").write_text("etwas anderes", encoding="utf-8")
+
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+
+        gefunden, _ = autostart.ermittle_programm(programm)
+        assert gefunden == programm
+
     def test_findet_den_launcher_neben_dem_interpreter(self, tmp_path):
         interpret = tmp_path / "python3"
         interpret.write_text("")

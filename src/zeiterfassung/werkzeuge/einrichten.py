@@ -1,0 +1,306 @@
+"""Die Anwendung bauen und einrichten — ein Befehl für alle drei Systeme.
+
+    uv run zeiterfassung-einrichten
+
+Das ist der Weg für Nutzer. ``uv run zeiterfassung`` bleibt für die Entwicklung:
+Dort läuft die Anwendung direkt aus dem Quelltext, ohne Bau.
+
+Der Befehl tut vier Dinge, und die Reihenfolge ist Absicht:
+
+1. **Bauen.** PyInstaller legt ein eigenständiges Programm an — mit Python, Qt
+   und allen Abhängigkeiten darin. Danach braucht der Rechner weder uv noch
+   Python.
+2. **Ablegen.** Das Ergebnis kommt an einen festen Ort im Benutzerprofil, nicht
+   in den Projektbaum: Verknüpfung und Autostart zeigen darauf, und beide müssen
+   ein Programm finden, das liegen bleibt.
+3. **Prüfen.** Das abgelegte Programm wird gestartet — mit dem Selbsttest, der
+   seine Ausgabe auf der Konsole lässt. Ein Bau, der nie gestartet wurde, ist
+   nicht geprüft: Fehlende Übersetzungen etwa fallen im Betrieb **still** aus,
+   und fehlende Länderdaten erst, wenn jemand die Statistik öffnet.
+4. **Eintragen.** Erst jetzt wird die Anwendung in die Suche des Systems
+   eingetragen — der Eintrag zeigt auf das Programm, und das gibt es erst seit
+   Schritt 2.
+
+Bewusst **nicht** hier: das Aufräumen des Bauordners. Ein misslungener Bau lässt
+sich damit nachsehen, und die paar hundert Megabyte sind es wert.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from zeiterfassung.konstanten import APP_NAME
+from zeiterfassung.services import verknuepfung_inhalt
+
+__all__ = [
+    "BAUORDNER",
+    "ZIELORDNER",
+    "baue",
+    "finde_projektordner",
+    "main",
+    "pruefe",
+    "richte_ein",
+]
+
+#: Wo PyInstaller seine Zwischenstände ablegt. Im Projektbaum, damit ein
+#: misslungener Bau nachgesehen werden kann.
+BAUORDNER = "build"
+ZIELORDNER = "dist"
+
+#: Wie lange der Bau höchstens dauern darf. Der erste Bau einer PySide6-Anwendung
+#: braucht auf einem langsamen Rechner einige Minuten; danach geht es schneller.
+BAU_ZEITGRENZE_S = 900
+
+#: Wie lange das gebaute Programm für den Selbsttest brauchen darf.
+PRUEF_ZEITGRENZE_S = 120
+
+
+def finde_projektordner(start: Path | None = None) -> Path | None:
+    """Der Ordner mit ``pyproject.toml`` und dem Bau-Rezept.
+
+    Gesucht wird vom Ort dieser Datei aufwärts. Damit findet der Befehl das
+    Projekt unabhängig davon, aus welchem Arbeitsverzeichnis er aufgerufen wird.
+    """
+    basis = start if start is not None else Path(__file__).resolve()
+    for ordner in [basis, *basis.parents] if basis.is_dir() else basis.parents:
+        if (ordner / "pyproject.toml").is_file() and (
+            ordner / "verpackung" / "zeiterfassung.spec"
+        ).is_file():
+            return ordner
+    return None
+
+
+def baue(projekt: Path, *, still: bool = False) -> Path:
+    """Baut das Programm und gibt den Pfad des Ergebnisses zurück.
+
+    Wirft :class:`RuntimeError` mit der Ausgabe von PyInstaller, wenn der Bau
+    scheitert — die Meldung ist das Einzige, was bei einem Fehlschlag weiterhilft.
+    """
+    rezept = projekt / "verpackung" / "zeiterfassung.spec"
+    ziel = projekt / ZIELORDNER
+
+    befehl = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        str(rezept),
+        "--noconfirm",
+        "--distpath",
+        str(ziel),
+        "--workpath",
+        str(projekt / BAUORDNER),
+    ]
+
+    print(f"Baue {APP_NAME} … (das dauert ein paar Minuten)")
+    try:
+        ergebnis = subprocess.run(
+            befehl,
+            cwd=projekt,
+            capture_output=still,
+            text=True,
+            timeout=BAU_ZEITGRENZE_S,
+        )
+    except FileNotFoundError as fehler:
+        raise RuntimeError(
+            "PyInstaller ist nicht eingerichtet. Es gehört zu den "
+            "Entwicklungsabhängigkeiten: uv sync --group dev"
+        ) from fehler
+    except subprocess.TimeoutExpired as fehler:
+        raise RuntimeError(f"Der Bau hat zu lange gedauert ({BAU_ZEITGRENZE_S} s).") from fehler
+
+    if ergebnis.returncode != 0:
+        meldung = (ergebnis.stderr or ergebnis.stdout or "").strip()
+        raise RuntimeError(f"Der Bau ist fehlgeschlagen:\n\n{meldung[-4000:]}")
+
+    gebaut = ziel / (
+        f"{APP_NAME}.app" if sys.platform == "darwin" else APP_NAME
+    )
+    if not gebaut.exists():
+        raise RuntimeError(f"Der Bau lief durch, aber {gebaut} gibt es nicht.")
+    return gebaut
+
+
+def lege_ab(gebaut: Path, ziel: Path) -> Path:
+    """Legt das gebaute Programm an seinen Platz und gibt den Pfad zurück.
+
+    Eine vorhandene Fassung wird vorher entfernt: Lägen zwei daneben, könnte das
+    System auf die alte stoßen — bei macOS an der gleichen Kennung.
+    """
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    if ziel.exists():
+        shutil.rmtree(ziel)
+    shutil.copytree(gebaut, ziel, symlinks=True)
+    return ziel
+
+
+def pruefe(programm: Path, *, still: bool = False) -> str:
+    """Führt den Selbsttest des abgelegten Programms aus.
+
+    Der Selbsttest prüft genau die Dinge, die im Bündel fehlen können und im
+    Betrieb **still** ausfallen: die Paketdaten, die Feiertage samt Übersetzungen
+    und die Qt-Anbindung. Gibt die Ausgabe zurück; wirft bei einem Fehlschlag.
+    """
+    try:
+        ergebnis = subprocess.run(
+            [str(programm), "--selbsttest"],
+            capture_output=True,
+            text=True,
+            timeout=PRUEF_ZEITGRENZE_S,
+        )
+    except OSError as fehler:
+        raise RuntimeError(f"Das Programm ließ sich nicht starten: {fehler}") from fehler
+    except subprocess.TimeoutExpired as fehler:
+        raise RuntimeError("Der Selbsttest hat nicht geantwortet.") from fehler
+
+    ausgabe = (ergebnis.stdout or "") + (ergebnis.stderr or "")
+    if ergebnis.returncode != 0:
+        raise RuntimeError(f"Der Selbsttest hat Fehler gemeldet:\n\n{ausgabe.strip()}")
+    return ausgabe
+
+
+def richte_ein(*, projekt: Path | None = None) -> int:
+    """Der vollständige Weg: bauen, ablegen, prüfen, eintragen."""
+    projekt = projekt or finde_projektordner()
+    if projekt is None:
+        print(
+            "Der Projektordner ließ sich nicht finden. Der Befehl gehört in den "
+            "Ordner mit der pyproject.toml.",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        gebaut = baue(projekt)
+        ziel = verknuepfung_inhalt.programmpfad()
+        print(f"Lege ab unter {ziel} …")
+        lege_ab(gebaut, ziel)
+
+        programm = verknuepfung_inhalt.ausfuehrbar(ziel)
+        print("Prüfe das Ergebnis …")
+        pruefe(programm)
+    except RuntimeError as fehler:
+        print(f"\n{fehler}", file=sys.stderr)
+        return 1
+
+    print("\nEintragen in die Suche des Systems …")
+    try:
+        from zeiterfassung.system.verknuepfung import backend
+
+        backend().richte_ein(programm)
+    except Exception as fehler:  # noqa: BLE001 — der Rest ist trotzdem fertig
+        print(
+            f"Der Eintrag in der Suche hat nicht geklappt: {fehler}\n"
+            f"Die Anwendung ist trotzdem eingerichtet und liegt unter:\n  {ziel}",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(f"\nFertig. {APP_NAME} liegt unter:\n  {ziel}")
+    print("Sie lässt sich jetzt über die Suche des Systems starten.")
+    return 0
+
+
+def entferne(*, frage=None) -> int:
+    """Nimmt die Anwendung wieder weg — **die erfassten Daten bleiben**.
+
+    Das ist der wichtigste Satz dieser Funktion. Wer die Anwendung entfernt, will
+    sie loswerden, nicht seine Arbeitszeit über Monate. Der Datenordner wird
+    deshalb nicht angefasst; am Ende steht, wo er liegt.
+
+    Entfernt wird in dieser Reihenfolge:
+
+    1. **Der Autostart** — er zeigt auf das Programm und liefe sonst bei jeder
+       Anmeldung ins Leere.
+    2. **Der Sucheintrag** — sonst bliebe in Spotlight, im Startmenü oder in der
+       Anwendungsübersicht ein Eintrag stehen, der beim Anklicken nichts tut.
+    3. **Das Programm selbst.**
+
+    ``frage`` ist für die Oberfläche da: Sie kann vorher eine Rückfrage stellen
+    und mit ``False`` abbrechen.
+    """
+    if frage is not None and not frage():
+        return 1
+
+    from zeiterfassung.pfade import datenverzeichnis
+
+    schritte: list[str] = []
+    fehler: list[str] = []
+
+    # 1. Autostart
+    try:
+        from zeiterfassung.system.autostart import backend as autostart_backend
+
+        dienst = autostart_backend()
+        if dienst.ist_aktiv():
+            dienst.deaktiviere()
+            schritte.append("Automatischer Start abgeschaltet")
+    except Exception as grund:  # noqa: BLE001 — jeder Schritt für sich
+        fehler.append(f"Autostart: {grund}")
+
+    # 2. Sucheintrag
+    try:
+        from zeiterfassung.system.verknuepfung import backend as verknuepfung_backend
+
+        verknuepfung_backend().entferne()
+        schritte.append("Eintrag aus der Suche entfernt")
+    except Exception as grund:  # noqa: BLE001
+        fehler.append(f"Sucheintrag: {grund}")
+
+    # 3. Das Programm
+    ziel = verknuepfung_inhalt.programmpfad()
+    try:
+        if ziel.exists():
+            shutil.rmtree(ziel)
+            schritte.append(f"Programm entfernt: {ziel}")
+    except OSError as grund:
+        fehler.append(f"Programm: {grund}")
+
+    for schritt in schritte:
+        print(f"  {schritt}")
+
+    daten = datenverzeichnis()
+    print()
+    print("Die erfassten Daten sind unberührt geblieben und liegen unter:")
+    print(f"  {daten}")
+    print()
+    print("Sollen auch sie weg, diesen Ordner von Hand löschen. Mit ihm")
+    print("verschwinden auch die Sicherungen im Unterordner „backups“.")
+
+    if fehler:
+        print()
+        for eintrag in fehler:
+            print(f"Nicht geklappt — {eintrag}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``zeiterfassung-einrichten`` — bauen und einrichten."""
+    parser = argparse.ArgumentParser(
+        prog="zeiterfassung-einrichten",
+        description=f"{APP_NAME} bauen und als Programm einrichten",
+    )
+    parser.parse_args(argv)
+    return richte_ein()
+
+
+def main_deinstallieren(argv: list[str] | None = None) -> int:
+    """``zeiterfassung-deinstallieren`` — wieder entfernen.
+
+    Getrennt vom Einrichten, obwohl beide dasselbe Modul bewohnen: Wer
+    deinstallieren will, soll nicht versehentlich einen Bau anstoßen.
+    """
+    parser = argparse.ArgumentParser(
+        prog="zeiterfassung-deinstallieren",
+        description=f"{APP_NAME} wieder entfernen (die Daten bleiben erhalten)",
+    )
+    parser.parse_args(argv)
+    return entferne()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

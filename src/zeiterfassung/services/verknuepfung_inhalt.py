@@ -165,6 +165,70 @@ def windows_verknuepfung(basis: Path | None = None) -> Path:
     return ordner / f"{APP_NAME}.lnk"
 
 
+# -- Wohin das fertige Programm kommt -----------------------------------------
+
+#: Unterordner im Benutzerprofil, in dem das gebaute Programm liegt.
+#:
+#: Bewusst ein fester Ort und nicht der Projektordner: Der Autostart-Eintrag und
+#: die Verknüpfung zeigen darauf, und beide müssen ein Programm finden, das
+#: liegen bleibt. Ein Pfad im Projektbaum verschwindet beim nächsten Aufräumen.
+PROGRAMMORDNER_MACOS = ("Applications",)
+PROGRAMMORDNER_WINDOWS = ("AppData", "Local", "Programs")
+PROGRAMMORDNER_LINUX = (".local", "share")
+
+
+def programmordner(plattform: str | None = None, zuhause: Path | None = None) -> Path:
+    """Wo das gebaute Programm abgelegt wird.
+
+    ``zuhause`` ist für die Tests da — sonst ließe sich der Pfad nicht prüfen,
+    ohne im echten Benutzerprofil zu schreiben.
+    """
+    import sys as _sys
+
+    gewaehlt = _sys.platform if plattform is None else plattform
+    basis = zuhause if zuhause is not None else Path.home()
+
+    if gewaehlt == "darwin":
+        return basis.joinpath(*PROGRAMMORDNER_MACOS)
+    if gewaehlt.startswith("win"):
+        return basis.joinpath(*PROGRAMMORDNER_WINDOWS)
+    return basis.joinpath(*PROGRAMMORDNER_LINUX)
+
+
+def programmpfad(plattform: str | None = None, zuhause: Path | None = None) -> Path:
+    """Der volle Pfad, unter dem das Programm nach dem Einrichten steht.
+
+    Auf macOS ist das das fertige Bündel, auf Windows und Linux der Ordner mit
+    dem Programm darin. Verknüpfung und Autostart zeigen auf das Ausführbare
+    **innerhalb** davon — siehe :func:`ausfuehrbar`.
+    """
+    import sys as _sys
+
+    gewaehlt = _sys.platform if plattform is None else plattform
+    ordner = programmordner(gewaehlt, zuhause)
+
+    if gewaehlt == "darwin":
+        return ordner / f"{APP_NAME}.app"
+    return ordner / APP_NAME
+
+
+def ausfuehrbar(pfad: Path, plattform: str | None = None) -> Path:
+    """Das startbare Programm innerhalb des abgelegten Ordners.
+
+    Auf macOS liegt es im Bündel unter ``Contents/MacOS``. Eine Verknüpfung oder
+    ein Autostart-Eintrag, der auf den **Bündelordner** zeigt, startet nichts —
+    der Eintrag muss auf das Programm darin zeigen.
+    """
+    import sys as _sys
+
+    gewaehlt = _sys.platform if plattform is None else plattform
+    if gewaehlt == "darwin":
+        return pfad / "Contents" / "MacOS" / APP_NAME
+    if gewaehlt.startswith("win"):
+        return pfad / f"{APP_NAME}.exe"
+    return pfad / APP_NAME
+
+
 # -- macOS --------------------------------------------------------------------
 
 #: Name des ausführbaren Starters im Bündel. Muss dem ``CFBundleExecutable``
@@ -172,95 +236,12 @@ def windows_verknuepfung(basis: Path | None = None) -> Path:
 #: „the application cannot be opened because its executable is missing".
 MAC_STARTERNAME = APP_NAME
 
-#: Dateiname des Symbols im Bündel, ohne Endung. So steht es in ``CFBundleIconFile``.
-MAC_SYMBOLNAME = "icon"
-
 #: Ordner, in dem die Bündel liegen. Im Benutzerverzeichnis, damit keine
 #: Administratorrechte nötig sind — und weil die App-Ansicht dort nachsieht.
 MAC_ANWENDUNGSORDNER = "Applications"
 
 
-def mac_starter(*, ausfuehrbar: Path) -> str:
-    """Das Skript, das im Bündel die Anwendung startet.
 
-    Zwei Dinge sind hier entscheidend:
-
-    ``exec`` — ohne das bliebe ``/bin/sh`` der eigentliche App-Prozess und die
-    Anwendung wäre nur ihr Kind. Dock, Fensterzuordnung und die Freigabe für die
-    Bedienungshilfen hängen aber am App-Prozess.
-
-    Der **absolute Pfad** — von Finder gestartete Programme erben den Suchpfad von
-    ``launchd`` (``/usr/bin:/bin:/usr/sbin:/sbin``), nicht den der Shell. Ein blanker
-    Programmname würde dort nicht gefunden, und zwar ohne jede Fehlermeldung.
-
-    Umgebungsvariablen werden **nicht** gesetzt: ``LSEnvironment`` in der
-    ``Info.plist`` lässt ein Bündel mit Skript-Executable gar nicht erst starten.
-    """
-    return "\n".join(
-        [
-            "#!/bin/sh",
-            "# Von hier aus starten: Der Pfad ist bewusst absolut, denn von Finder",
-            "# gestartete Programme erben den Suchpfad von launchd — der enthält",
-            "# ~/.local/bin nicht.",
-            f"exec {sh_quote(ausfuehrbar)} \"$@\"",
-            "",
-        ]
-    )
-
-
-def sh_quote(pfad: Path) -> str:
-    """Setzt einen Pfad für ein Shell-Skript in Anführungszeichen."""
-    text = str(pfad)
-    if not any(zeichen in text for zeichen in " \t\"'\\$`&|;<>()*?#~"):
-        return text
-    maskiert = text.replace("\\", "\\\\").replace('"', '\\"')
-    maskiert = maskiert.replace("`", "\\`").replace("$", "\\$")
-    return f'"{maskiert}"'
-
-
-def mac_info_plist(*, name: str, version: str, ausfuehrbar: str) -> str:
-    """Die ``Info.plist`` des Bündels.
-
-    Enthalten ist nur, was gebraucht wird. Bewusst **nicht** enthalten:
-
-    ``LSEnvironment`` — gemessen: Ein Bündel mit diesem Eintrag lässt sich nicht
-    mehr starten, sobald das Ausführbare ein Skript ist (Fehler −54).
-
-    ``LSUIElement`` — das machte die Anwendung zu einer Hintergrund-App ohne
-    Eintrag im Dock und in der App-Ansicht.
-    """
-    from html import escape
-
-    def wert(text: str) -> str:
-        return escape(text, quote=True)
-
-    # Die Build-Nummer muss nicht die Programmversion sein; sie identifiziert den
-    # Stand. Sie wird deshalb aus ihr abgeleitet und bleibt so nachvollziehbar.
-    build = version
-
-    return "\n".join(
-        [
-            '<?xml version="1.0" encoding="UTF-8"?>',
-            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"'
-            ' "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-            '<plist version="1.0">',
-            "<dict>",
-            f"    <key>CFBundleExecutable</key><string>{wert(ausfuehrbar)}</string>",
-            f"    <key>CFBundleIdentifier</key><string>{wert(BUNDLE_ID)}</string>",
-            f"    <key>CFBundleName</key><string>{wert(name)}</string>",
-            f"    <key>CFBundleDisplayName</key><string>{wert(name)}</string>",
-            f"    <key>CFBundleIconFile</key><string>{wert(MAC_SYMBOLNAME)}</string>",
-            "    <key>CFBundlePackageType</key><string>APPL</string>",
-            f"    <key>CFBundleShortVersionString</key><string>{wert(version)}</string>",
-            f"    <key>CFBundleVersion</key><string>{wert(build)}</string>",
-            # Ohne diesen Schlüssel skaliert macOS das Fenster auf dem Retina-Bildschirm
-            # hoch — die Oberfläche wäre sichtbar unscharf.
-            "    <key>NSHighResolutionCapable</key><true/>",
-            "</dict>",
-            "</plist>",
-            "",
-        ]
-    )
 
 
 def mac_buendel(basis: Path | None = None) -> Path:
@@ -277,16 +258,6 @@ def mac_starter_pfad(basis: Path | None = None) -> Path:
 def mac_plist_pfad(basis: Path | None = None) -> Path:
     """Wo die ``Info.plist`` liegt."""
     return mac_buendel(basis) / "Contents" / "Info.plist"
-
-
-def mac_symbol_pfad(basis: Path | None = None) -> Path:
-    """Wohin das Symbol im Bündel kopiert wird."""
-    return (
-        mac_buendel(basis)
-        / "Contents"
-        / "Resources"
-        / f"{MAC_SYMBOLNAME}.icns"
-    )
 
 
 # -- Linux --------------------------------------------------------------------

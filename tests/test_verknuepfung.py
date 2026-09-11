@@ -12,8 +12,6 @@ alles wieder entfernen lässt — die Inhalte selbst sind in
 
 from __future__ import annotations
 
-import os
-import stat
 from pathlib import Path
 
 import pytest
@@ -76,67 +74,66 @@ class TestAuswahl:
 
 
 class TestMac:
+    """Das App-Bündel unter ``~/Applications``.
+
+    Anders als auf Windows und Linux entsteht das Bündel hier **nicht** in dieser
+    Hülle: PyInstaller baut es beim Einrichten, und es liegt danach schon an
+    seinem Platz. Dieses Bündel *ist* der Eintrag in der Suche — zu tun bleibt,
+    es bei LaunchServices anzumelden.
+
+    Die Tests legen deshalb ein Bündel an, statt eines zu erwarten.
+    """
+
     @pytest.fixture
     def eintrag(self, tmp_path):
         return modul.MacVerknuepfung(basis=tmp_path / "Applications")
 
+    @pytest.fixture
+    def gebautes_buendel(self, eintrag):
+        """Ein Bündel, wie PyInstaller es hinterlässt."""
+        programm = eintrag.ort / "Contents" / "MacOS" / "Zeiterfassung"
+        programm.parent.mkdir(parents=True)
+        programm.write_text("#!/bin/sh\n", encoding="utf-8")
+        programm.chmod(0o755)
+        (eintrag.ort / "Contents" / "Info.plist").write_text(
+            '<?xml version="1.0"?><plist version="1.0"><dict/></plist>', encoding="utf-8"
+        )
+        return eintrag.ort
+
     def test_vor_dem_einrichten_ist_nichts_da(self, eintrag):
         assert eintrag.ist_eingerichtet() is False
 
-    def test_das_buendel_entsteht(self, eintrag):
-        eintrag.richte_ein(AUSFUEHRBAR)
+    def test_ohne_buendel_wird_erklaert_was_zu_tun_ist(self, eintrag):
+        """Der haeufigste Fall: eingerichtet, aber noch nicht gebaut."""
+        with pytest.raises(DomaenenFehler) as fehler:
+            eintrag.richte_ein(AUSFUEHRBAR)
+        assert "zeiterfassung-einrichten" in str(fehler.value)
 
+    def test_ein_gebautes_buendel_gilt_als_eingerichtet(self, eintrag, gebautes_buendel):
         assert eintrag.ist_eingerichtet() is True
-        assert (eintrag.ort / "Contents" / "Info.plist").is_file()
-        assert (eintrag.ort / "Contents" / "MacOS" / "Zeiterfassung").is_file()
-        assert (eintrag.ort / "Contents" / "Resources" / "icon.icns").is_file()
 
-    def test_der_starter_ist_ausfuehrbar(self, eintrag):
-        """Ohne Ausführungsrecht startet das Bündel nicht — und zwar ohne Meldung."""
-        eintrag.richte_ein(AUSFUEHRBAR)
-        rechte = os.stat(eintrag.ort / "Contents" / "MacOS" / "Zeiterfassung").st_mode
-        assert rechte & stat.S_IXUSR, "dem Starter fehlt das Ausführungsrecht"
+    def test_ein_halb_angelegtes_buendel_gilt_nicht(self, eintrag, gebautes_buendel):
+        """Fehlt ein Teil, ist das Bündel unbrauchbar — dann lieber „nicht da"."""
+        (eintrag.ort / "Contents" / "Info.plist").unlink()
+        assert eintrag.ist_eingerichtet() is False
 
-    def test_der_starter_zeigt_auf_das_kommando(self, eintrag):
+    def test_anmelden_ruft_lsregister(self, eintrag, gebautes_buendel, keine_systembefehle, monkeypatch):
+        """Ohne Anmeldung dauert es, bis die Suche das Bündel kennt."""
+        monkeypatch.setattr(modul.Path, "is_file", lambda self: True)
+
         eintrag.richte_ein(AUSFUEHRBAR)
-        inhalt = (eintrag.ort / "Contents" / "MacOS" / "Zeiterfassung").read_text(
-            encoding="utf-8"
+
+        assert any("-f" in befehl for befehl in keine_systembefehle), (
+            "das Bündel wurde nicht bei LaunchServices angemeldet"
         )
-        assert str(AUSFUEHRBAR) in inhalt
-        assert inhalt.startswith("#!/bin/sh")
 
-    def test_die_plist_ist_lesbar(self, eintrag):
-        import plistlib
-
-        eintrag.richte_ein(AUSFUEHRBAR)
-        roh = (eintrag.ort / "Contents" / "Info.plist").read_bytes()
-        assert plistlib.loads(roh)["CFBundleExecutable"] == "Zeiterfassung"
-
-    def test_ein_zweiter_lauf_ueberschreibt_sauber(self, eintrag):
-        """Sonst bliebe eine alte Fassung mit derselben Kennung daneben liegen."""
-        eintrag.richte_ein(AUSFUEHRBAR)
-        eintrag.richte_ein(Path("/woanders/zeiterfassung"))
-
-        inhalt = (eintrag.ort / "Contents" / "MacOS" / "Zeiterfassung").read_text(
-            encoding="utf-8"
-        )
-        assert "/woanders/zeiterfassung" in inhalt
-        assert str(AUSFUEHRBAR) not in inhalt
-
-    def test_entfernen_raeumt_das_buendel_weg(self, eintrag):
-        eintrag.richte_ein(AUSFUEHRBAR)
+    def test_entfernen_raeumt_das_buendel_weg(self, eintrag, gebautes_buendel):
         eintrag.entferne()
         assert not eintrag.ort.exists()
         assert eintrag.ist_eingerichtet() is False
 
     def test_entfernen_ohne_buendel_ist_kein_fehler(self, eintrag):
         eintrag.entferne()
-
-    def test_ein_halb_angelegtes_buendel_gilt_nicht_als_eingerichtet(self, eintrag):
-        """Fehlt ein Teil, ist das Bündel unbrauchbar — dann lieber „nicht da"."""
-        eintrag.richte_ein(AUSFUEHRBAR)
-        (eintrag.ort / "Contents" / "Info.plist").unlink()
-        assert eintrag.ist_eingerichtet() is False
 
     def test_die_beschreibung_nennt_den_ort(self, eintrag):
         assert "Applications" in eintrag.beschreibung

@@ -162,118 +162,6 @@ class TestStartmenueordner:
         assert ordner.name == "Programs"
 
 
-class TestMacStarter:
-    """Das Skript im Inneren des App-Bündels."""
-
-    @pytest.fixture
-    def starter(self):
-        return verknuepfung_inhalt.mac_starter(
-            ausfuehrbar=Path("/Users/anna/.local/share/uv/tools/zeiterfassung/bin/zeiterfassung")
-        )
-
-    def test_beginnt_mit_einer_shebang(self, starter):
-        assert starter.startswith("#!/bin/sh")
-
-    def test_ruft_das_programm_ueber_exec_auf(self, starter):
-        """Ohne ``exec`` bliebe ``/bin/sh`` der eigentliche App-Prozess.
-
-        Die Anwendung wäre dann ein Kindprozess der Shell — Dock, Fensterzuordnung
-        und die Bedienungshilfen-Freigabe hängen aber am App-Prozess selbst.
-        """
-        assert "exec " in starter, "ohne exec bleibt die Shell der App-Prozess"
-
-    def test_nennt_den_absoluten_pfad(self, starter):
-        """Von Finder gestartete Programme erben den Suchpfad von ``launchd``.
-
-        Der enthält ``~/.local/bin`` nicht — ein blanker Programmname würde
-        scheitern, und zwar ohne jede Fehlermeldung.
-        """
-        assert "zeiterfassung" in starter
-        assert "exec /" in starter or 'exec "/' in starter
-
-    def test_reicht_argumente_durch(self, starter):
-        assert '"$@"' in starter
-
-    def test_setzt_die_umgebung_nicht_ueber_launchd(self, starter):
-        """``LSEnvironment`` gehört nicht in die ``Info.plist``.
-
-        Gemessen: Ein Bündel mit ``LSEnvironment`` lässt sich nicht mehr starten
-        (Fehler −54), sobald das Ausführbare ein Skript ist.
-        """
-        assert "LSEnvironment" not in starter
-        assert "PATH=" not in starter.replace("#!/bin/sh", "")
-
-    def test_pfade_mit_leerzeichen_werden_gequotet(self):
-        starter = verknuepfung_inhalt.mac_starter(
-            ausfuehrbar=Path("/Users/Anna Müller/Meine App/zeiterfassung")
-        )
-        assert '"/Users/Anna Müller/Meine App/zeiterfassung"' in starter
-
-
-class TestMacInfoPlist:
-    """Die ``Info.plist`` des App-Bündels."""
-
-    @pytest.fixture
-    def plist(self):
-        return verknuepfung_inhalt.mac_info_plist(
-            name="Zeiterfassung", version="1.0", ausfuehrbar="Zeiterfassung"
-        )
-
-    def test_ist_eine_gueltige_plist(self, plist):
-        import plistlib
-
-        gelesen = plistlib.loads(plist.encode("utf-8"))
-        assert gelesen["CFBundlePackageType"] == "APPL"
-
-    def test_nennt_das_ausfuehrbare_programm(self, plist):
-        """Fehlt der Schlüssel, rät macOS aus dem Bündelnamen — und liegt oft falsch."""
-        import plistlib
-
-        assert plistlib.loads(plist.encode())["CFBundleExecutable"] == "Zeiterfassung"
-
-    def test_traegt_die_gemeinsame_kennung(self, plist):
-        import plistlib
-
-        from zeiterfassung.konstanten import BUNDLE_ID
-
-        assert plistlib.loads(plist.encode())["CFBundleIdentifier"] == BUNDLE_ID
-
-    def test_ist_hochaufloesend(self, plist):
-        """Ohne diesen Schlüssel skaliert macOS das Fenster auf Retina hoch — unscharf.
-
-        Der Wert muss als Wahrheitswert dastehen, nicht als Zeichenkette „True".
-        """
-        import plistlib
-
-        assert plistlib.loads(plist.encode())["NSHighResolutionCapable"] is True
-
-    def test_hat_keinen_ls_environment_eintrag(self, plist):
-        """Gemessen: bricht den Start eines Skript-Bündels."""
-        assert "LSEnvironment" not in plist
-
-    def test_ist_keine_hintergrund_app(self, plist):
-        """``LSUIElement`` würde den Eintrag aus Dock und App-Ansicht entfernen."""
-        assert "LSUIElement" not in plist
-
-    def test_verweist_auf_das_symbol(self, plist):
-        import plistlib
-
-        assert plistlib.loads(plist.encode())["CFBundleIconFile"] == "icon"
-
-    def test_die_version_steht_drin(self, plist):
-        import plistlib
-
-        gelesen = plistlib.loads(plist.encode())
-        assert gelesen["CFBundleShortVersionString"] == "1.0"
-        assert "CFBundleVersion" in gelesen
-
-    def test_umlaute_bleiben_erhalten(self):
-        plist = verknuepfung_inhalt.mac_info_plist(
-            name="Zeiterfassung für Büro", version="1.0", ausfuehrbar="Zeiterfassung"
-        )
-        import plistlib
-
-        assert plistlib.loads(plist.encode())["CFBundleName"] == "Zeiterfassung für Büro"
 
 
 class TestMacBuendel:
@@ -298,9 +186,6 @@ class TestMacBuendel:
 
         plist = verknuepfung_inhalt.mac_plist_pfad(basis)
         assert plist == buendel / "Contents" / "Info.plist"
-
-        symbol = verknuepfung_inhalt.mac_symbol_pfad(basis)
-        assert symbol == buendel / "Contents" / "Resources" / "icon.icns"
 
 
 class TestLinuxEintrag:
@@ -477,6 +362,70 @@ def _zeile(eintrag: str, schluessel: str) -> str:
         if zeile.startswith(f"{schluessel}="):
             return zeile.split("=", 1)[1]
     raise AssertionError(f"Schlüssel „{schluessel}“ fehlt in:\n{eintrag}")
+
+
+class TestProgrammablage:
+    """Wohin das gebaute Programm kommt.
+
+    Ein fester Ort im Benutzerprofil, nicht der Projektbaum: Verknüpfung und
+    Autostart zeigen darauf, und beide müssen ein Programm finden, das liegen
+    bleibt.
+    """
+
+    @pytest.mark.parametrize(
+        ("plattform", "erwartet"),
+        [
+            ("darwin", "Applications"),
+            ("win32", "Programs"),
+            ("linux", "share"),
+        ],
+    )
+    def test_der_ordner_je_system(self, plattform, erwartet, tmp_path):
+        ordner = verknuepfung_inhalt.programmordner(plattform, zuhause=tmp_path)
+        assert erwartet in ordner.parts
+        assert str(tmp_path) in str(ordner)
+
+    def test_macos_bekommt_ein_buendel(self, tmp_path):
+        pfad = verknuepfung_inhalt.programmpfad("darwin", zuhause=tmp_path)
+        assert pfad.name == "Zeiterfassung.app"
+        assert pfad.parent.name == "Applications"
+
+    def test_windows_bekommt_einen_ordner(self, tmp_path):
+        pfad = verknuepfung_inhalt.programmpfad("win32", zuhause=tmp_path)
+        assert pfad.name == "Zeiterfassung"
+        assert "Programs" in pfad.parts
+
+    def test_linux_bekommt_einen_ordner(self, tmp_path):
+        pfad = verknuepfung_inhalt.programmpfad("linux", zuhause=tmp_path)
+        assert pfad.name == "Zeiterfassung"
+        assert ".local" in pfad.parts
+
+
+class TestAusfuehrbar:
+    """Das startbare Programm innerhalb der Ablage.
+
+    Der wichtigste Punkt: Auf macOS liegt es **im** Bündel. Ein Autostart-Eintrag,
+    der auf den Bündelordner zeigt, startet nichts — und beim Anmelden sieht das
+    niemand.
+    """
+
+    def test_macos_zeigt_in_das_buendel(self, tmp_path):
+        buendel = tmp_path / "Zeiterfassung.app"
+        programm = verknuepfung_inhalt.ausfuehrbar(buendel, "darwin")
+        assert programm == buendel / "Contents" / "MacOS" / "Zeiterfassung"
+
+    def test_windows_zeigt_auf_die_exe(self, tmp_path):
+        ordner = tmp_path / "Zeiterfassung"
+        assert verknuepfung_inhalt.ausfuehrbar(ordner, "win32").name == "Zeiterfassung.exe"
+
+    def test_linux_zeigt_auf_das_programm(self, tmp_path):
+        ordner = tmp_path / "Zeiterfassung"
+        assert verknuepfung_inhalt.ausfuehrbar(ordner, "linux").name == "Zeiterfassung"
+
+    def test_der_pfad_ist_absolut(self, tmp_path):
+        for plattform in ("darwin", "win32", "linux"):
+            pfad = verknuepfung_inhalt.programmpfad(plattform, zuhause=tmp_path)
+            assert pfad.is_absolute()
 
 
 class TestWindowsName:

@@ -237,9 +237,9 @@ class SicherungDialog(QDialog):
         """
         from PySide6.QtWidgets import QApplication
 
-        from zeiterfassung.services import installation
+        from zeiterfassung.services import neustart
 
-        fehler = installation.starte_eingerichtete()
+        fehler = neustart.starte_installierte()
         if fehler is not None:
             QMessageBox.information(
                 self,

@@ -46,6 +46,7 @@ __all__ = [
     "WindowsAutostart",
     "backend",
     "ermittle_programm",
+    "ist_gebuendelt",
 ]
 
 _LOG = logging.getLogger(__name__)
@@ -128,7 +129,18 @@ def ermittle_programm(
     Fehlt der Launcher — etwa im Quellbaum oder in einer Umgebung ohne
     ``gui-scripts`` —, wird der Interpreter selbst gestartet und die Anwendung
     als Modul aufgerufen. Beide Wege führen zum selben Programm.
+
+    **In einem gebündelten Programm entfällt beides.** Dort zeigt
+    ``sys.executable`` auf die Anwendung selbst; es gibt keinen Interpreter
+    daneben und nichts als Modul aufzurufen. Wichtig ist vor allem, dass **keine
+    Argumente** angehängt werden: Das eingefrorene Programm würde ``-m`` als
+    Dateinamen deuten, und der Fehler träte beim Anmelden auf, wo niemand ihn
+    sieht.
     """
+    if ist_gebuendelt():
+        laufend = Path(executable) if executable is not None else Path(sys.executable)
+        return laufend, []
+
     interpret = Path(executable) if executable is not None else Path(sys.executable)
 
     for name in _launcher_namen():
@@ -139,6 +151,16 @@ def ermittle_programm(
     # ``-m zeiterfassung`` statt eines festen Skriptpfads: So bleibt der Aufruf
     # auch dann gültig, wenn die Anwendung als Paket installiert ist.
     return interpret, ["-m", MODUL]
+
+
+def ist_gebuendelt() -> bool:
+    """Sagt, ob der Code aus einem PyInstaller-Bündel läuft.
+
+    ``sys.frozen`` setzt der Bootloader, ``sys._MEIPASS`` ist der Ordner mit den
+    entpackten Teilen. Beide Merkmale gemeinsam sind eindeutig — ``frozen`` allein
+    setzen auch andere Werkzeuge.
+    """
+    return bool(getattr(sys, "frozen", False)) and hasattr(sys, "_MEIPASS")
 
 
 def _launcher_namen() -> tuple[str, ...]:

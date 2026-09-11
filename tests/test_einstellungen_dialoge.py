@@ -298,12 +298,12 @@ class TestSicherungsdialog:
         """
         from PySide6.QtWidgets import QApplication
 
-        from zeiterfassung.services import installation
+        from zeiterfassung.services import neustart
         from zeiterfassung.ui.dialog_sicherung import SicherungDialog
 
         gerufen = []
         monkeypatch.setattr(
-            installation, "starte_eingerichtete", lambda: gerufen.append(True) or None
+            neustart, "starte_installierte", lambda: gerufen.append(True) or None
         )
         monkeypatch.setattr(QApplication.instance(), "quit", lambda: gerufen.append("beendet"))
 
@@ -317,11 +317,11 @@ class TestSicherungsdialog:
 
     def test_ohne_eingerichtete_fassung_wird_der_neustart_erklärt(self, ansicht, monkeypatch):
         """Läuft die Anwendung aus dem Quellordner, gibt es nichts zu starten."""
-        from zeiterfassung.services import installation
+        from zeiterfassung.services import neustart
         from zeiterfassung.ui.dialog_sicherung import SicherungDialog
 
         monkeypatch.setattr(
-            installation, "starte_eingerichtete", lambda: "kein Kommando vorhanden"
+            neustart, "starte_installierte", lambda: "keine eingerichtete Fassung"
         )
         gemeldet = []
         monkeypatch.setattr(

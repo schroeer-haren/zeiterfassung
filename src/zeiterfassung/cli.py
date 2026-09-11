@@ -9,6 +9,7 @@ Oberfläche zu starten.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -62,6 +63,86 @@ def _befehl_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _befehl_selbsttest(_args: argparse.Namespace) -> int:
+    """Prüft, ob alles beisammen ist, was die Anwendung braucht.
+
+    Der Grund für diesen Befehl: Ein gebündeltes Programm lässt sich nicht
+    betreten. Fehlt eine Datei, die zur Laufzeit geladen wird, merkt man das
+    erst, wenn die Stelle im Betrieb erreicht wird — und bei einer fehlenden
+    Übersetzung sogar dann nicht, weil der Aufruf still auf die Vorgabe
+    zurückfällt.
+
+    Geprüft wird, was im Bündel erfahrungsgemäß fehlt: die Paketdaten, die
+    Feiertage samt ihrer Übersetzungen, die Qt-Bindung und der Datenordner.
+    """
+    from zeiterfassung import pfade
+
+    fehler: list[str] = []
+
+    def pruefe(name: str, bedingung, hinweis: str = "") -> None:
+        if bedingung:
+            print(f"  ok       {name}")
+        else:
+            print(f"  FEHLT    {name}{' — ' + hinweis if hinweis else ''}")
+            fehler.append(name)
+
+    print(f"{APP_NAME} {__version__} — Selbsttest")
+    print(f"Aus einem Bündel: {'ja' if _aus_buendel() else 'nein'}")
+    print()
+
+    print("Paketdaten:")
+    for datei in ("icon.icns", "icon.ico", "icon_256.png", "tray_dunkel_22.png"):
+        pruefe(datei, (pfade.RESSOURCEN / datei).is_file())
+
+    print("\nFeiertage:")
+    try:
+        from zeiterfassung.domain.feiertage import DeutschlandFeiertage
+
+        kalender = DeutschlandFeiertage("NI")
+        from datetime import date
+
+        pruefe("Neujahr 2026", kalender.ist_feiertag(date(2026, 1, 1)))
+        # Die Übersetzungen sind der stille Fehler: Fehlen sie, wirft nichts —
+        # die Namen bleiben englisch, und niemand merkt es.
+        namen = [kalender.name(date(2026, 1, 1))]
+        pruefe(
+            "deutsche Namen",
+            any("Neujahr" in name for name in namen),
+            "die Übersetzungen fehlen, die Namen kommen englisch an",
+        )
+    except Exception as fehler_:
+        pruefe("Feiertage", False, str(fehler_))
+
+    print("\nQt:")
+    try:
+        from PySide6.QtCore import qVersion  # noqa: F401
+
+        pruefe("PySide6", True)
+    except Exception as fehler_:
+        pruefe("PySide6", False, str(fehler_))
+
+    print("\nAblage:")
+    pruefe("Datenordner vorhanden", pfade.datenverzeichnis().is_dir())
+    pruefe(
+        "Datenordner beschreibbar",
+        os.access(pfade.datenverzeichnis(), os.W_OK) if pfade.datenverzeichnis().exists() else True,
+    )
+
+    print()
+    if fehler:
+        print(f"{len(fehler)} Punkt(e) fehlen.")
+        return 1
+    print("Alles beisammen.")
+    return 0
+
+
+def _aus_buendel() -> bool:
+    """Ob dieser Lauf aus einem PyInstaller-Bündel kommt."""
+    from zeiterfassung.system.autostart import ist_gebuendelt
+
+    return ist_gebuendelt()
+
+
 def baue_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="zeiterfassung-cli",
@@ -72,6 +153,9 @@ def baue_parser() -> argparse.ArgumentParser:
 
     unterbefehle.add_parser("db-info", help="Datenbankpfad, Schemaversion und Anzahl Datensätze")
     unterbefehle.add_parser("backup-now", help="Sofort eine Sicherung anlegen")
+    unterbefehle.add_parser(
+        "selbsttest", help="Prüfen, ob alle Bestandteile vorhanden sind"
+    )
 
     export = unterbefehle.add_parser("export", help="Zeitraum als Excel-Datei ausgeben")
     export.add_argument("von", help="Startdatum als JJJJ-MM-TT")
@@ -89,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         "db-info": _befehl_db_info,
         "backup-now": _befehl_backup,
         "export": _befehl_export,
+        "selbsttest": _befehl_selbsttest,
     }
     return befehle[args.befehl](args)
 

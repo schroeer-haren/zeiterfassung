@@ -20,9 +20,13 @@ zeiterfassung = "zeiterfassung.app:main"
 # Konsole bleibt für Diagnose (db-info, backup-now, export).
 [project.scripts]
 zeiterfassung-cli = "zeiterfassung.cli:main"
+# Baut die Anwendung und richtet sie ein — der Weg für Nutzer.
+zeiterfassung-einrichten = "zeiterfassung.werkzeuge.einrichten:main"
+# Nimmt sie wieder weg — die erfassten Daten bleiben.
+zeiterfassung-deinstallieren = "zeiterfassung.werkzeuge.einrichten:main_deinstallieren"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pyinstaller>=6.15"]
 
 [build-system]
 requires = ["hatchling"]

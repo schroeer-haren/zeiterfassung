@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Protocol
 
 from zeiterfassung.domain.fehler import DomaenenFehler
-from zeiterfassung.konstanten import APP_ID, APP_NAME
+from zeiterfassung.konstanten import APP_ID
 from zeiterfassung.pfade import RESSOURCEN
 from zeiterfassung.services import verknuepfung_inhalt
 
@@ -148,43 +148,36 @@ class MacVerknuepfung:
         )
 
     def richte_ein(self, ausfuehrbar: Path) -> None:
-        from zeiterfassung import __version__
+        """Meldet das bereits abgelegte Bündel bei LaunchServices an.
 
-        buendel = self.ort
-        starter_pfad = verknuepfung_inhalt.mac_starter_pfad(self._basis)
-        plist_pfad = verknuepfung_inhalt.mac_plist_pfad(self._basis)
+        **Hier wird nichts gebaut.** Das Bündel entsteht beim Einrichten
+        (``zeiterfassung-einrichten``) und liegt dann schon an seinem Platz —
+        dieses Bündel *ist* der Eintrag in der Suche. Zu tun bleibt, es dem System
+        bekannt zu machen, damit es nicht erst beim nächsten Durchlauf des
+        Index gefunden wird.
 
-        # Ein vorhandenes Bündel wird zuerst entfernt: Läge eine ältere Fassung
-        # daneben, könnte macOS auf die falsche stoßen (gleiche Kennung, andere Datei).
-        if buendel.exists():
-            shutil.rmtree(buendel)
-
-        starter_pfad.parent.mkdir(parents=True, exist_ok=True)
-        starter_pfad.write_text(
-            verknuepfung_inhalt.mac_starter(ausfuehrbar=ausfuehrbar), encoding="utf-8"
-        )
-        # Ohne Ausführungsrecht startet das Bündel nicht — und zwar ohne Meldung.
-        starter_pfad.chmod(0o755)
-
-        plist_pfad.write_text(
-            verknuepfung_inhalt.mac_info_plist(
-                name=APP_NAME,
-                version=__version__,
-                ausfuehrbar=verknuepfung_inhalt.MAC_STARTERNAME,
-            ),
-            encoding="utf-8",
-        )
-
-        symbol = verknuepfung_inhalt.mac_symbol_pfad(self._basis)
-        symbol.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(_symbol_quelldatei(), symbol)
-
+        ``ausfuehrbar`` wird nicht gebraucht, steht aber in der gemeinsamen
+        Schnittstelle: Auf Windows und Linux zeigt der Eintrag darauf.
+        """
+        if not self.ist_eingerichtet():
+            raise DomaenenFehler(
+                f"Unter {self.ort} liegt keine Anwendung. Sie entsteht beim "
+                "Einrichten: uv run zeiterfassung-einrichten"
+            )
         self._melde_an()
 
     def entferne(self) -> None:
+        """Nimmt das Bündel wieder weg.
+
+        Entfernt wird **nur das Bündel** — die erfassten Daten liegen im
+        Nutzerverzeichnis und haben mit der Anwendung nichts zu tun. Wer sie
+        loswerden will, nutzt das Zurücksetzen in den Einstellungen.
+        """
         buendel = self.ort
         if buendel.exists():
             shutil.rmtree(buendel)
+        # Erst die Datei, dann aufräumen: Solange sie liegt, findet die Suche sie
+        # weiter, auch ohne Anmeldung.
         self._melde_ab()
 
     # -- Anmeldung bei LaunchServices -----------------------------------------
