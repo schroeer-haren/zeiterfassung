@@ -196,37 +196,56 @@ class TestPflicht:
     Der Dialog hat deshalb genau einen Weg: einrichten.
     """
 
-    def test_es_gibt_keinen_spaeter_knopf(self, dialog):
-        assert not hasattr(dialog, "knopf_spaeter"), (
-            "ein „Später“ lädt dazu ein, die Einrichtung zu überspringen"
-        )
+    def test_es_gibt_genau_zwei_wege(self, dialog):
+        """Einrichten oder beenden — mehr nicht.
 
-    def test_abbrechen_schliesst_nicht(self, dialog, kontext):
-        """Der Weg über Escape ist versperrt.
-
-        Geprüft wird das Signal, nicht ``result()``: Ein nie geöffneter Dialog hat
-        ebenfalls den Rückgabewert 0 — die beiden Fälle ließen sich sonst nicht
-        unterscheiden.
+        Ein dritter Weg wäre ein stiller: die Anwendung mit Vorgaben weiterlaufen
+        zu lassen, von denen niemand weiß, ob sie stimmen.
         """
-        abgelehnt = []
-        dialog.rejected.connect(lambda: abgelehnt.append(True))
+        from PySide6.QtWidgets import QPushButton
+
+        beschriftungen = {
+            knopf.text() for knopf in dialog.findChildren(QPushButton)
+        }
+        assert "Einrichten" in beschriftungen
+        assert "Beenden" in beschriftungen
+
+    def test_beenden_verlaesst_die_anwendung(self, dialog, monkeypatch):
+        from PySide6.QtWidgets import QApplication
+
+        beendet = []
+        monkeypatch.setattr(QApplication.instance(), "quit", lambda: beendet.append(True))
+
+        dialog.knopf_beenden.click()
+
+        assert beendet == [True], "die Anwendung lief nach „Beenden“ weiter"
+
+    def test_beenden_merkt_sich_nichts(self, dialog, kontext, monkeypatch):
+        """Wer abbricht, hat nichts eingerichtet — beim nächsten Start steht es
+        wieder an. Sonst liefe die Anwendung mit Vorgaben weiter, ohne dass
+        jemand sie bestätigt hätte.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        from zeiterfassung.services import einstellungen
+
+        monkeypatch.setattr(QApplication.instance(), "quit", lambda: None)
+        dialog.knopf_beenden.click()
+
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is False
+
+    def test_escape_fuehrt_zum_beenden(self, dialog, monkeypatch):
+        """Der Fensterknopf und Escape sind kein stiller Weg — sie beenden."""
+        from PySide6.QtWidgets import QApplication
+
+        beendet = []
+        monkeypatch.setattr(QApplication.instance(), "quit", lambda: beendet.append(True))
 
         dialog.reject()
 
-        assert abgelehnt == [], "der Dialog ließ sich abbrechen"
-        # Und er ist danach noch benutzbar: Einrichten führt zum Ziel.
-        dialog._richte_ein()
-        assert dialog.result() != 0
+        assert beendet == [True]
 
-    def test_das_fenster_laesst_sich_nicht_schliessen(self, dialog):
-        from PySide6.QtGui import QCloseEvent
-
-        ereignis = QCloseEvent()
-        dialog.closeEvent(ereignis)
-
-        assert not ereignis.isAccepted(), "das Fenster ließ sich wegklicken"
-
-    def test_einrichten_schliesst(self, dialog, kontext):
+    def test_einrichten_schliesst_und_merkt_sich(self, dialog, kontext):
         from PySide6.QtWidgets import QDialog
 
         from zeiterfassung.services import einstellungen

@@ -87,8 +87,13 @@ stimmige Einrichtung — alle Vorgaben sind bereits richtig gewählt.
 
 **Der Dialog lässt sich nicht überspringen.** Er erscheint beim ersten Start und
 nach einem Zurücksetzen; in beiden Fällen ist nichts eingestellt, und die
-Auswertungen hätten ohne Angaben keinen Bezug. Alles lässt sich später in den
-Einstellungen ändern, aber einmal durch muss man.
+Auswertungen hätten ohne Angaben keinen Bezug. Es gibt deshalb genau zwei Wege:
+**Einrichten** oder **Beenden**. Wer beendet, hat nichts eingerichtet — beim
+nächsten Start steht der Dialog wieder an.
+
+Alles lässt sich später in den Einstellungen ändern; die Vorgaben sind bereits
+richtig gewählt (Bundesland: Niedersachsen), ein Klick auf „Einrichten" genügt
+also.
 
 ## Automatischer Start
 

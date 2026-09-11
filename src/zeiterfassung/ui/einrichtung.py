@@ -7,10 +7,11 @@ sich über das Hilfemenü erneut aufrufen, drängt sich aber nicht wieder auf.
 funktionierende Einrichtung haben. Alle Vorgaben sind bereits richtig gewählt, und
 jede Zeile erklärt ihre Folge statt nur eine Einstellung zu benennen.
 
-**Er ist Pflicht.** Er erscheint beim ersten Start und nach dem Zurücksetzen — in
-beiden Fällen ist nichts eingestellt, und die Auswertungen hätten ohne Angaben
-keinen Bezug. Wer ihn wegklickt, bekäme Zahlen zu sehen, die auf Vorgaben beruhen,
-von denen er nichts weiß. Deshalb gibt es genau einen Weg: einrichten.
+**Er lässt sich nicht überspringen.** Er erscheint beim ersten Start und nach dem
+Zurücksetzen — in beiden Fällen ist nichts eingestellt, und die Auswertungen hätten
+ohne Angaben keinen Bezug. Es gibt deshalb genau zwei Wege: **einrichten** oder
+**beenden**. Einen dritten — die Anwendung mit unbestätigten Vorgaben weiterlaufen
+zu lassen — gibt es nicht.
 """
 
 from __future__ import annotations
@@ -106,17 +107,27 @@ class EinrichtungsDialog(QDialog):
         layout.addWidget(self._karte_betrieb())
         layout.addStretch()
 
-        # Nur ein Weg: einrichten. Die Einrichtung erscheint beim ersten Start und
-        # nach dem Zurücksetzen — in beiden Fällen ist nichts eingestellt, und die
-        # Auswertungen hätten ohne Angaben keinen Bezug. Ein „Später“ lüde dazu ein,
-        # das zu überspringen und sich später über falsche Zahlen zu wundern.
+        # Zwei Wege, mehr nicht: einrichten oder beenden. Die Einrichtung erscheint
+        # beim ersten Start und nach dem Zurücksetzen — in beiden Fällen ist nichts
+        # eingestellt, und die Auswertungen hätten ohne Angaben keinen Bezug. Ein
+        # „Später“ wäre ein stiller dritter Weg: weiterlaufen mit Vorgaben, von
+        # denen niemand weiß, ob sie stimmen.
         knoepfe = QDialogButtonBox()
         self.knopf_einrichten = knoepfe.addButton(
             "Einrichten", QDialogButtonBox.ButtonRole.AcceptRole
         )
         self.knopf_einrichten.setDefault(True)
 
+        self.knopf_beenden = knoepfe.addButton(
+            "Beenden", QDialogButtonBox.ButtonRole.RejectRole
+        )
+        self.knopf_beenden.setToolTip(
+            "Verlässt die Anwendung, ohne etwas einzurichten. Beim nächsten Start "
+            "kommt dieser Dialog wieder."
+        )
+
         knoepfe.accepted.connect(self._richte_ein)
+        knoepfe.rejected.connect(self.reject)
         layout.addWidget(knoepfe)
 
     def _karte_arbeitszeit(self) -> QFrame:
@@ -355,32 +366,39 @@ class EinrichtungsDialog(QDialog):
         self.accept()
 
     def reject(self) -> None:
-        """Weist den Abbruch ab — die Einrichtung ist Pflicht.
+        """Bricht ab — und **verlässt die Anwendung**.
 
-        Escape und der Fensterknopf laufen hier zusammen. Ohne diese Sperre ließe
-        sich der Dialog schließen, ohne dass etwas eingestellt wäre — und die
-        Anwendung zeigte danach Zahlen, die auf Vorgaben beruhen, von denen
+        Es gibt genau zwei Wege: einrichten oder beenden. Ein dritter wäre ein
+        stiller: die Anwendung mit Vorgaben weiterlaufen zu lassen, von denen
         niemand weiß, ob sie stimmen.
 
-        Wer die Anwendung trotzdem verlassen will: Das Fenster lässt sich schließen,
-        und über das Menü oder den Infobereich lässt sie sich beenden.
+        Escape und der Fensterknopf laufen hier zusammen — sie sind kein stiller
+        Weg, sondern derselbe wie „Beenden“. Die Marke wird dabei **nicht** gesetzt,
+        damit die Einrichtung beim nächsten Start wieder ansteht: Abgebrochen ist
+        nicht eingerichtet.
         """
+        from PySide6.QtWidgets import QApplication
 
-    def closeEvent(self, ereignis) -> None:  # noqa: N802 — Qt-Vorgabe
-        """Auch der Fensterknopf schließt nicht."""
-        ereignis.ignore()
+        QApplication.instance().quit()
 
     def done(self, ergebnis: int) -> None:
-        """Hält fest, dass die Einrichtung durchlaufen wurde — egal wie sie endet.
+        """Hält fest, dass die Einrichtung durchlaufen wurde — nur beim Einrichten.
 
-        Auch beim Wegklicken: Wer den Dialog gesehen und geschlossen hat, soll ihn
-        nicht bei jedem Start wiedersehen.
+        **Nicht beim Beenden.** Wer abbricht, hat nichts eingerichtet; beim nächsten
+        Start steht der Dialog wieder an. Andernfalls liefe die Anwendung mit
+        Vorgaben weiter, die niemand bestätigt hat.
 
         Die Marke ist zugleich die Antwort auf die Frage, ob die Einrichtung noch
         aussteht. Beim allerersten Start fehlt sie — und nach dem Zurücksetzen
         ebenfalls, weil dabei alle Einstellungen geleert werden. Danach ist es wieder
         wie beim ersten Öffnen.
         """
+        from PySide6.QtWidgets import QDialog
+
+        if ergebnis != QDialog.DialogCode.Accepted:
+            super().done(ergebnis)
+            return
+
         from zeiterfassung.services import einstellungen
 
         try:
