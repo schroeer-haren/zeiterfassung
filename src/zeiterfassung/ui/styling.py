@@ -5,9 +5,12 @@ Betriebssystem gibt es vor, und ein Programm, das dem Nutzer die Schrift unleser
 macht, ist unbrauchbar. Deshalb gilt hier eine Regel:
 
 **Keine Farben fest verdrahten, wo Text oder Flächen betroffen sind.** Alles, was
-gelesen werden muss, kommt aus der Palette des Systems. Nur zwei Dinge haben feste
-Farben: die Projektfarben (sie sind Inhalt, keine Zierde) und die Bedeutungsträger
-Grün/Rot/Gelb (sie sollen in beiden Erscheinungsbildern gleich bedeuten).
+gelesen werden muss, kommt aus der Palette des Systems. Nur drei Dinge haben feste
+Farben: die Projektfarben (sie sind Inhalt, keine Zierde), die Bedeutungsträger
+Grün/Rot/Gelb (sie sollen in beiden Erscheinungsbildern gleich bedeuten) und die
+Abwesenheitsarten (sie unterscheiden Urlaub, Krankheit und Freizeitausgleich).
+Feste Farbe heißt dabei nicht feste Schrift: Gefärbt werden Kanten und Gründen, und
+zwar durchscheinend — die Schriftfarbe kommt weiter aus der Palette.
 
 Die Entscheidung „hell oder dunkel" und die daraus abgeleiteten Grautöne sind reine
 Funktionen über einen Helligkeitswert — dadurch lassen sie sich prüfen, ohne ein
@@ -26,6 +29,7 @@ from zeiterfassung.konstanten import (
     MODUS_DUNKEL,
     MODUS_HELL,
     MODUS_SYSTEM,
+    AbwesenheitsArt,
 )
 
 #: Farben, die neuen Projekten reihum zugeteilt werden.
@@ -48,6 +52,23 @@ FARBE_NEGATIV = "#EF4444"
 FARBE_WARNUNG = "#F59E0B"
 FARBE_ERFOLG = "#10B981"
 FARBE_FEHLER = "#EF4444"
+
+#: Farben der Abwesenheitsarten. Sie färben die Kante und den Grund des
+#: Streifens im Tageskopf, **nicht** die Schrift: Der Text bleibt in der
+#: Schriftfarbe der Palette und ist damit in beiden Erscheinungsbildern lesbar.
+#:
+#: Grün und Rot bleiben außen vor — die sind im Programm für Saldo und Ist
+#: belegt, und ein Urlaubstag ist weder ein Plus noch ein Minus.
+FARBEN_ABWESENHEIT = {
+    AbwesenheitsArt.URLAUB: "#3B82F6",  # Blau
+    AbwesenheitsArt.KRANK: "#EC4899",  # Pink
+    AbwesenheitsArt.FREIZEITAUSGLEICH: "#8B5CF6",  # Violett
+}
+
+
+def farbe_fuer_abwesenheit(art: AbwesenheitsArt) -> str:
+    """Die Farbe einer Abwesenheitsart."""
+    return FARBEN_ABWESENHEIT.get(art, "#6B7280")
 
 #: Ab dieser Helligkeit (0–255) gilt eine Oberfläche als hell.
 HELLIGKEITSSCHWELLE = 128
@@ -133,6 +154,19 @@ def farbe_mit_alpha(farbe: str, alpha: int) -> QColor:
     ergebnis = QColor(farbe)
     ergebnis.setAlpha(alpha)
     return ergebnis
+
+
+def als_rgba(farbe: str, alpha: int) -> str:
+    """Dieselbe Farbe als Text für ein Stylesheet.
+
+    Ein Stylesheet nimmt keine ``QColor`` entgegen. Die durchscheinende
+    Schreibweise ist hier Absicht: Der Grund des Streifens legt sich über die
+    Fensterfläche, und die ist im hellen Erscheinungsbild hell und im dunklen
+    dunkel — dieselbe Farbe wirkt dadurch in beiden richtig, ohne dass hier
+    zwischen ihnen unterschieden werden müsste.
+    """
+    color = farbe_mit_alpha(farbe, alpha)
+    return f"rgba({color.red()}, {color.green()}, {color.blue()}, {alpha / 255:.3f})"
 
 
 def erzeuge_stylesheet(dunkel: bool | None = None) -> str:

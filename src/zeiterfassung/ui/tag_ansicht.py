@@ -8,11 +8,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -20,14 +22,64 @@ from PySide6.QtWidgets import (
 )
 
 from zeiterfassung.db import repo_abwesenheiten, repo_eintraege, repo_projekte
-from zeiterfassung.domain.modelle import Zeiteintrag
+from zeiterfassung.domain.modelle import Abwesenheit, Zeiteintrag
 from zeiterfassung.domain.zeit import formatiere_dauer, formatiere_uhrzeit
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.dialog_eintrag import EintragDialog
 from zeiterfassung.ui.lokalisierung import formatiere_datum
-from zeiterfassung.ui.styling import farbe_fuer_saldo, formatiere_saldo
+from zeiterfassung.ui.styling import (
+    als_rgba,
+    farbe_fuer_abwesenheit,
+    farbe_fuer_saldo,
+    formatiere_saldo,
+)
 
 EIN_TAG = timedelta(days=1)
+
+#: Wie stark der Grund des Streifens durchscheint (0–255).
+#: Kräftig genug, um aufzufallen, schwach genug, dass die Schriftfarbe der
+#: Palette darauf in beiden Erscheinungsbildern lesbar bleibt.
+STAERKE_GRUND = 46
+
+
+def beschreibe_abwesenheiten(
+    abwesenheiten: list[Abwesenheit], soll_min: int
+) -> tuple[str, str] | None:
+    """Titel und Erklärung für den Streifen — oder ``None`` ohne Abwesenheit.
+
+    Die Erklärung nennt die **Sollarbeitszeit des Tages**, nicht die Regel dahinter:
+    An einem Urlaubstag ist sie null, an einem halben Urlaubstag halbiert — und an
+    einem Samstag war sie schon vorher null. „Das Soll sinkt" wäre dort schlicht
+    falsch.
+
+    Die Rechnung ist rein: kein Qt, kein Dialog. Deshalb lässt sie sich ohne
+    Fenster prüfen.
+    """
+    if not abwesenheiten:
+        return None
+
+    teile = []
+    for eintrag in abwesenheiten:
+        umfang = "ganzer Tag" if eintrag.ist_ganzer_tag else "halber Tag"
+        teile.append(f"{eintrag.art.bezeichnung} — {umfang}")
+    titel = "   ·   ".join(teile)
+
+    if soll_min <= 0:
+        erklaerung = (
+            "An diesem Tag fällt keine Sollarbeitszeit an — er zählt nicht als "
+            "Arbeitstag."
+        )
+    else:
+        erklaerung = (
+            f"Die Sollarbeitszeit beträgt an diesem Tag "
+            f"{formatiere_dauer(soll_min)} h."
+        )
+
+    notizen = [eintrag.notiz.strip() for eintrag in abwesenheiten if eintrag.notiz.strip()]
+    if notizen:
+        erklaerung += f"   Notiz: {' · '.join(notizen)}"
+
+    return (titel, erklaerung)
 
 
 class TagAnsicht(QWidget):
@@ -45,6 +97,10 @@ class TagAnsicht(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addLayout(self._baue_kopfzeile())
+        # Zwischen Datumskopf und Tabelle: Ein Urlaubstag sieht in der Tabelle aus
+        # wie ein Tag, an dem nur noch nichts eingetragen wurde. Der Streifen steht
+        # dort, wo man beim Lesen des Tages ohnehin vorbeikommt.
+        layout.addWidget(self._baue_abwesenheitsstreifen())
         layout.addWidget(self._baue_tabelle())
         layout.addLayout(self._baue_knopfzeile())
 
@@ -94,6 +150,39 @@ class TagAnsicht(QWidget):
         zeile.addWidget(self.anzeige_summe)
 
         return zeile
+
+    def _baue_abwesenheitsstreifen(self) -> QFrame:
+        """Der Streifen, der einen Urlaubs- oder Krankheitstag ankündigt.
+
+        Er wird einmal gebaut und dann nur noch gefüllt und ein- oder
+        ausgeblendet. Ein Neuaufbau bei jeder Änderung wäre nicht falsch, aber
+        die Tabelle daneben macht es vor: Widgets bleiben stehen, Inhalte wechseln.
+        """
+        self.streifen_abwesenheit = QFrame()
+        self.streifen_abwesenheit.setObjectName("abwesenheitsstreifen")
+        self.streifen_abwesenheit.setFrameShape(QFrame.Shape.NoFrame)
+        self.streifen_abwesenheit.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        self.streifen_abwesenheit.setVisible(False)
+
+        inhalt = QVBoxLayout(self.streifen_abwesenheit)
+        inhalt.setContentsMargins(12, 8, 12, 8)
+        inhalt.setSpacing(2)
+
+        self.streifen_titel = QLabel()
+        schrift = self.streifen_titel.font()
+        schrift.setBold(True)
+        schrift.setPointSize(schrift.pointSize() + 2)
+        self.streifen_titel.setFont(schrift)
+        self.streifen_titel.setWordWrap(True)
+        inhalt.addWidget(self.streifen_titel)
+
+        self.streifen_erklaerung = QLabel()
+        self.streifen_erklaerung.setWordWrap(True)
+        inhalt.addWidget(self.streifen_erklaerung)
+
+        return self.streifen_abwesenheit
 
     def _baue_tabelle(self) -> QTableWidget:
         self.tabelle = QTableWidget(0, len(self.SPALTEN))
@@ -151,10 +240,6 @@ class TagAnsicht(QWidget):
         zeile.addWidget(self.knopf_abwesenheit)
         zeile.addStretch()
 
-        self.hinweis_abwesenheit = QLabel()
-        self.hinweis_abwesenheit.setWordWrap(True)
-        zeile.addWidget(self.hinweis_abwesenheit)
-
         return zeile
 
     def _ordne_tabulatorreihenfolge(self) -> None:
@@ -198,9 +283,12 @@ class TagAnsicht(QWidget):
         self.anzeige_datum.setText(formatiere_datum(self._datum, mit_wochentag=True))
 
         eintraege = repo_eintraege.fuer_tag(self.kontext.conn, self._datum)
+        abwesenheiten = repo_abwesenheiten.fuer_tag(self.kontext.conn, self._datum)
+        soll = self._soll(abwesenheiten)
+
         self._fuelle_tabelle(eintraege)
-        self._aktualisiere_summen(eintraege)
-        self._zeige_abwesenheit()
+        self._aktualisiere_summen(eintraege, soll)
+        self._zeige_abwesenheit(abwesenheiten, soll)
         self._aktualisiere_knoepfe()
 
     def _fuelle_tabelle(self, eintraege: list[Zeiteintrag]) -> None:
@@ -235,20 +323,21 @@ class TagAnsicht(QWidget):
             self.tabelle.setCurrentCell(zeile, max(0, self.tabelle.currentColumn()))
         self._zuletzt_gewaehlt = max(0, self.tabelle.currentRow())
 
-    def _aktualisiere_summen(self, eintraege: list[Zeiteintrag]) -> None:
-        from zeiterfassung.domain.modelle import TagesWert
+    def _soll(self, abwesenheiten: list[Abwesenheit]) -> int:
+        """Die Sollarbeitszeit dieses Tages in Minuten."""
         from zeiterfassung.domain.soll import tagessoll
 
-        ist = sum(eintrag.dauer_min for eintrag in eintraege)
-        arbeitszeit = self.kontext.arbeitszeit
-        abwesenheiten = repo_abwesenheiten.fuer_tag(self.kontext.conn, self._datum)
-        soll = tagessoll(
-            arbeitszeit,
+        return tagessoll(
+            self.kontext.arbeitszeit,
             self._datum,
             feiertage=self.kontext.feiertage,
             abwesenheiten=abwesenheiten,
         )
 
+    def _aktualisiere_summen(self, eintraege: list[Zeiteintrag], soll: int) -> None:
+        from zeiterfassung.domain.modelle import TagesWert
+
+        ist = sum(eintrag.dauer_min for eintrag in eintraege)
         wert = TagesWert(datum=self._datum, ist_min=ist, soll_min=soll)
         saldo_farbe = farbe_fuer_saldo(wert.saldo_min)
 
@@ -261,18 +350,36 @@ class TagAnsicht(QWidget):
         )
         self.anzeige_summe.setTextFormat(Qt.TextFormat.RichText)
 
-    def _zeige_abwesenheit(self) -> None:
-        """Blendet einen Hinweis ein, wenn der Tag eine Abwesenheit ist."""
-        eintraege = repo_abwesenheiten.fuer_tag(self.kontext.conn, self._datum)
-        if not eintraege:
-            self.hinweis_abwesenheit.setText("")
+    def _zeige_abwesenheit(self, abwesenheiten: list[Abwesenheit], soll: int) -> None:
+        """Füllt den Streifen und blendet ihn ein — oder aus."""
+        beschreibung = beschreibe_abwesenheiten(abwesenheiten, soll)
+        if beschreibung is None:
+            self.streifen_abwesenheit.setVisible(False)
             return
 
-        texte = []
-        for eintrag in eintraege:
-            umfang = "ganzer Tag" if eintrag.ist_ganzer_tag else "halber Tag"
-            texte.append(f"{eintrag.art.bezeichnung} ({umfang})")
-        self.hinweis_abwesenheit.setText(" · ".join(texte))
+        titel, erklaerung = beschreibung
+        self.streifen_titel.setText(titel)
+        self.streifen_erklaerung.setText(erklaerung)
+        self.streifen_abwesenheit.setStyleSheet(self._streifen_stil(abwesenheiten[0]))
+        self.streifen_abwesenheit.setVisible(True)
+
+    def _streifen_stil(self, erste: Abwesenheit) -> str:
+        """Der Stil des Streifens, gefärbt nach der Abwesenheitsart.
+
+        Der Grund scheint durch, statt eine eigene Farbe zu setzen: Die
+        Fensterfläche darunter ist im hellen Erscheinungsbild hell und im dunklen
+        dunkel, und dieselbe durchscheinende Farbe wirkt auf beiden richtig. Die
+        Schrift bleibt in der Farbe der Palette — eine farbige Schrift auf
+        farbigem Grund wäre im dunklen Modus schnell unlesbar.
+        """
+        farbe = farbe_fuer_abwesenheit(erste.art)
+        return (
+            "QFrame#abwesenheitsstreifen {"
+            f" background: {als_rgba(farbe, STAERKE_GRUND)};"
+            f" border-left: 5px solid {farbe};"
+            " border-radius: 4px;"
+            "}"
+        )
 
     def _gewaehlter_eintrag(self) -> Zeiteintrag | None:
         zeile = self.tabelle.currentRow()
