@@ -91,9 +91,18 @@ class TagAnsicht(QWidget):
         super().__init__(parent)
         self.kontext = kontext
         self._datum = date.today()
-        #: Merkt sich die markierte Zeile, damit sie nach einem Neuaufbau erhalten
-        #: bleibt — sonst springt die Auswahl bei jeder Änderung nach oben.
-        self._zuletzt_gewaehlt = 0
+        #: Der markierte Eintrag, gemerkt über seinen Schlüssel statt über seine
+        #: Zeilennummer. Die Tabelle ist nach Startzeit sortiert; wer beim
+        #: Bearbeiten die Startzeit ändert, steht danach in einer anderen Zeile.
+        #: Die Zeilennummer zeigte dann auf einen fremden Eintrag.
+        self._gewaehlt_id: int | None = None
+        #: Wohin die Auswahl fällt, wenn es den gemerkten Eintrag nicht mehr gibt
+        #: — gelöscht oder auf einen anderen Tag verschoben. Ohne diesen Ersatz
+        #: spränge die Auswahl beim Löschen mehrerer Einträge jedes Mal nach oben.
+        self._gewaehlt_zeile = 0
+        #: Beim Neuaufbau meldet Qt Auswahländerungen, die niemand ausgelöst hat.
+        #: Sie dürfen nicht als Nutzerauswahl missverstanden werden.
+        self._im_aufbau = False
 
         layout = QVBoxLayout(self)
         layout.addLayout(self._baue_kopfzeile())
@@ -200,9 +209,15 @@ class TagAnsicht(QWidget):
         self.tabelle.setAlternatingRowColors(True)
         self.tabelle.verticalHeader().setVisible(False)
 
-        # Doppelklick und Eingabetaste bewirken dasselbe.
-        self.tabelle.doubleClicked.connect(self.bearbeite_eintrag)
+        # Doppelklick und — unter Windows und Linux — die Eingabetaste melden
+        # beide ``activated``: Dort fasst Qt Maus- und Tastaturaktivierung in
+        # diesem einen Signal zusammen. Daneben noch ``doubleClicked``
+        # einzuhängen wäre ein Fehler, kein Zugewinn: macOS meldet für denselben
+        # Doppelklick **beide** Signale nacheinander. Der erste Aufruf öffnet den
+        # Dialog, der beim Speichern die Tabelle neu aufbaut — der zweite liefe
+        # danach auf der neuen Auswahl und öffnete einen zweiten Eintrag.
         self.tabelle.itemActivated.connect(self.bearbeite_eintrag)
+        self.tabelle.itemSelectionChanged.connect(self._merke_auswahl)
         self.tabelle.itemSelectionChanged.connect(self._aktualisiere_knoepfe)
         self.tabelle.setAccessibleName("Zeiteinträge des Tages")
 
@@ -292,6 +307,32 @@ class TagAnsicht(QWidget):
         self._aktualisiere_knoepfe()
 
     def _fuelle_tabelle(self, eintraege: list[Zeiteintrag]) -> None:
+        gemerkt = self._gewaehlt_id
+        vorherige_zeile = self._gewaehlt_zeile
+
+        # Während die Zeilen entstehen, meldet Qt Auswahländerungen, die aus dem
+        # Neuaufbau stammen. Sie dürfen den Merker nicht überschreiben, sonst
+        # stünde am Ende die Zeile im Merker, die Qt unterwegs gesetzt hat.
+        self._im_aufbau = True
+        try:
+            self._fuelle_zeilen(eintraege)
+        finally:
+            self._im_aufbau = False
+
+        if not eintraege:
+            # Nichts markiert, nichts zu merken — sonst führte der Merker beim
+            # nächsten Eintrag wieder nach oben.
+            self._gewaehlt_id = None
+            self._gewaehlt_zeile = 0
+            return
+
+        zeile = self._zeile_von(eintraege, gemerkt)
+        if zeile < 0:
+            zeile = min(vorherige_zeile, len(eintraege) - 1)
+        self.tabelle.setCurrentCell(zeile, max(0, self.tabelle.currentColumn()))
+        self._merke_auswahl()
+
+    def _fuelle_zeilen(self, eintraege: list[Zeiteintrag]) -> None:
         self.tabelle.setRowCount(len(eintraege))
         for zeile, eintrag in enumerate(eintraege):
             von = QTableWidgetItem(formatiere_uhrzeit(eintrag.start_min))
@@ -316,12 +357,34 @@ class TagAnsicht(QWidget):
 
             self.tabelle.setItem(zeile, 4, QTableWidgetItem(eintrag.notiz))
 
-        # Nach dem Neuaufbau die Zeile wieder markieren, die vorher markiert war —
-        # sonst springt die Auswahl bei jeder Änderung an den Anfang.
-        if eintraege:
-            zeile = min(self._zuletzt_gewaehlt, len(eintraege) - 1)
-            self.tabelle.setCurrentCell(zeile, max(0, self.tabelle.currentColumn()))
-        self._zuletzt_gewaehlt = max(0, self.tabelle.currentRow())
+    def _merke_auswahl(self) -> None:
+        """Hält fest, was der Nutzer markiert hat — den Eintrag, nicht die Zeile."""
+        if self._im_aufbau:
+            return
+        zeile = self.tabelle.currentRow()
+        eintrag_id = self._id_der_zeile(zeile)
+        if eintrag_id is None:
+            return
+        self._gewaehlt_id = eintrag_id
+        self._gewaehlt_zeile = zeile
+
+    def _id_der_zeile(self, zeile: int) -> int | None:
+        """Der Schlüssel des Eintrags in dieser Zeile — oder ``None``."""
+        if zeile < 0:
+            return None
+        element = self.tabelle.item(zeile, 0)
+        if element is None:
+            return None
+        return element.data(Qt.ItemDataRole.UserRole)
+
+    def _zeile_von(self, eintraege: list[Zeiteintrag], eintrag_id: int | None) -> int:
+        """Die Zeile, in der dieser Eintrag steht — ``-1``, wenn er fehlt."""
+        if eintrag_id is None:
+            return -1
+        for zeile, eintrag in enumerate(eintraege):
+            if eintrag.id == eintrag_id:
+                return zeile
+        return -1
 
     def _soll(self, abwesenheiten: list[Abwesenheit]) -> int:
         """Die Sollarbeitszeit dieses Tages in Minuten."""
@@ -383,12 +446,10 @@ class TagAnsicht(QWidget):
 
     def _gewaehlter_eintrag(self) -> Zeiteintrag | None:
         zeile = self.tabelle.currentRow()
-        if zeile < 0:
+        eintrag_id = self._id_der_zeile(zeile)
+        if eintrag_id is None:
             return None
-        element = self.tabelle.item(zeile, 0)
-        if element is None:
-            return None
-        return repo_eintraege.nach_id(self.kontext.conn, element.data(Qt.ItemDataRole.UserRole))
+        return repo_eintraege.nach_id(self.kontext.conn, eintrag_id)
 
     def _aktualisiere_knoepfe(self) -> None:
         vorhanden = self._gewaehlter_eintrag() is not None

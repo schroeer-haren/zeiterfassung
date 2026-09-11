@@ -1,4 +1,4 @@
-"""Tests für den Abwesenheitsstreifen im Reiter „Heute".
+"""Tests für den Reiter „Heute".
 
 Ein Urlaubstag sieht in der Tabelle aus wie ein Tag, an dem nur noch nichts
 eingetragen wurde: leere Zeilen, Ist 0:00. Dass an ihm **kein Soll** anfällt,
@@ -7,6 +7,11 @@ stand bisher nur als kleiner Hinweis neben den Knöpfen unten rechts — leicht 
 
 Deshalb steht die Abwesenheit jetzt als Streifen zwischen Datumskopf und
 Tabelle: an der Stelle, an der man beim Lesen des Tages ohnehin vorbeikommt.
+
+Der zweite Teil gilt der Auswahl in der Tabelle. Gemeldet war: Nach dem
+Bearbeiten und Speichern springt sie in die erste Zeile — und beim Doppelklick
+ging danach sogar der Dialog des ersten Eintrags auf. Beides hängt daran, dass
+die Tabelle bei jeder Änderung vollständig neu aufgebaut wird.
 
 Die Tests fassen nichts am echten Datenordner an.
 """
@@ -61,6 +66,91 @@ def _abwesenheit(kontext, tag: date, art=None, halbtage: int = 2, notiz: str = "
             notiz=notiz,
         ),
     )
+
+
+def _eintraege(kontext, tag: date) -> list[int]:
+    """Drei Zeiteinträge an einem Tag: 08:00, 10:00 und 12:00.
+
+    Zurück kommen die Schlüssel in Anzeigereihenfolge. Nur mit ihnen lässt sich
+    prüfen, ob nach einem Neuaufbau **derselbe Eintrag** markiert ist — die
+    Zeilennummer allein sagte nichts, denn die Tabelle wird bei jeder Änderung
+    neu aufgebaut und nach Startzeit sortiert.
+    """
+    from zeiterfassung.db import repo_eintraege, repo_projekte
+    from zeiterfassung.domain.modelle import Projekt, Zeiteintrag
+
+    projekt = repo_projekte.anlegen(
+        kontext.conn,
+        Projekt(
+            name="Testprojekt",
+            beschreibung="",
+            farbe="#3B82F6",
+            aktiv=True,
+            sortierung=0,
+        ),
+    )
+
+    schluessel = []
+    for beginn in (8 * 60, 10 * 60, 12 * 60):
+        eintrag = repo_eintraege.anlegen(
+            kontext.conn,
+            Zeiteintrag(
+                datum=tag,
+                start_min=beginn,
+                ende_min=beginn + 60,
+                projekt_id=projekt.id,
+                notiz="",
+            ),
+        )
+        schluessel.append(eintrag.id)
+    return schluessel
+
+
+def _doppelklick(tabelle, zeile: int) -> None:
+    """Stellt einen echten Doppelklick auf dieser Zeile nach.
+
+    ``QTest.mouseDClick`` allein genügt nicht: Es schickt nur das
+    Doppelklick-Ereignis, und Qt verwirft das, wenn nicht vorher auf dieselbe
+    Stelle gedrückt wurde. Bei einem echten Doppelklick kommt der zweite Druck
+    als Doppelklick-Ereignis an, ohne dass die Taste vorher losgelassen wird.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    mitte = tabelle.visualRect(tabelle.model().index(zeile, 0)).center()
+    QTest.mousePress(tabelle.viewport(), Qt.MouseButton.LeftButton, pos=mitte)
+    QTest.mouseRelease(tabelle.viewport(), Qt.MouseButton.LeftButton, pos=mitte)
+    QTest.mousePress(tabelle.viewport(), Qt.MouseButton.LeftButton, pos=mitte)
+    QTest.mouseDClick(tabelle.viewport(), Qt.MouseButton.LeftButton, pos=mitte)
+
+
+@pytest.fixture
+def dialoge(monkeypatch):
+    """Ersetzt den Eingabedialog durch einen, der nur mitschreibt.
+
+    Der echte Dialog läuft mit ``exec()`` in einer eigenen Ereignisschleife; ein
+    Test bliebe dort stehen, bis jemand klickt. Gezählt wird ohnehin etwas
+    anderes: wie oft ein Doppelklick ihn öffnet — und für welchen Eintrag.
+
+    Sein ``exec()`` tut, was das Speichern tut: Es meldet die Änderung, worauf
+    die Ansicht den Tag neu einliest.
+    """
+    from zeiterfassung.ui import tag_ansicht
+
+    geoeffnet: list = []
+
+    class Stellvertreter:
+        def __init__(self, kontext, **werte):
+            self.kontext = kontext
+            self.eintrag = werte.get("eintrag")
+            geoeffnet.append(self)
+
+        def exec(self):
+            self.kontext.bus.eintraege_geaendert.emit()
+            return 0
+
+    monkeypatch.setattr(tag_ansicht, "EintragDialog", Stellvertreter)
+    return geoeffnet
 
 
 class TestBeschreibung:
@@ -197,3 +287,96 @@ class TestFarben:
 
         for art in AbwesenheitsArt:
             assert farbe_fuer_abwesenheit(art) not in (FARBE_POSITIV, FARBE_NEGATIV)
+
+
+class TestAuswahl:
+    """Was nach dem Speichern markiert ist — und was sich dabei öffnet.
+
+    Gemeldet war zweierlei: Nach dem Bearbeiten springt die Auswahl in die erste
+    Zeile, und beim Doppelklick öffnet sich danach sogar der Dialog des ersten
+    Eintrags. Beides hat dieselbe Wurzel: Die Ansicht baut die Tabelle bei jeder
+    Änderung neu auf, und die Zeilennummer überlebt diesen Aufbau nicht.
+    """
+
+    def test_nach_dem_neuaufbau_bleibt_dieselbe_zeile_markiert(self, kontext, ansicht):
+        schluessel = _eintraege(kontext, ansicht.aktueller_tag())
+        ansicht.aktualisieren()
+        ansicht.tabelle.setCurrentCell(2, 0)
+
+        ansicht.aktualisieren()
+
+        assert ansicht.tabelle.currentRow() == 2
+        assert ansicht._gewaehlter_eintrag().id == schluessel[2]
+
+    def test_die_auswahl_folgt_dem_eintrag_an_seinen_neuen_platz(
+        self, kontext, ansicht
+    ):
+        """Markiert bleibt der Eintrag, nicht die Zeile.
+
+        Wer die Startzeit ändert, steht danach an einer anderen Stelle: Die
+        Tabelle ist nach Startzeit sortiert. Die Auswahl muss mitwandern — sonst
+        steht am Ende ein fremder Eintrag markiert, obwohl nie jemand dorthin
+        geklickt hat.
+        """
+        from dataclasses import replace
+
+        from zeiterfassung.db import repo_eintraege
+
+        schluessel = _eintraege(kontext, ansicht.aktueller_tag())
+        ansicht.aktualisieren()
+        ansicht.tabelle.setCurrentCell(0, 0)  # der Eintrag um 08:00
+
+        frueh = repo_eintraege.nach_id(kontext.conn, schluessel[0])
+        repo_eintraege.aktualisieren(
+            kontext.conn, replace(frueh, start_min=13 * 60, ende_min=14 * 60)
+        )
+        ansicht.aktualisieren()
+
+        assert ansicht.tabelle.currentRow() == 2
+        assert ansicht._gewaehlter_eintrag().id == schluessel[0]
+
+    def test_ein_doppelklick_oeffnet_genau_einen_dialog(
+        self, kontext, ansicht, dialoge
+    ):
+        """Der Doppelklick meldet zwei Signale — nur eines darf öffnen.
+
+        Qt meldet auf macOS für einen Doppelklick erst ``doubleClicked`` und
+        danach noch ``activated``. Hing beides am selben Platz, lief der zweite
+        Aufruf erst nach dem Speichern — und traf die Auswahl, die der
+        Neuaufbau inzwischen gesetzt hatte: den ersten Eintrag des Tages.
+        """
+        schluessel = _eintraege(kontext, ansicht.aktueller_tag())
+        ansicht.aktualisieren()
+
+        _doppelklick(ansicht.tabelle, 2)
+
+        assert len(dialoge) == 1, "der Doppelklick hat mehrfach geöffnet"
+        assert dialoge[0].eintrag.id == schluessel[2]
+        assert ansicht.tabelle.currentRow() == 2
+
+    def test_verschwindet_der_eintrag_bleibt_die_zeile_stehen(self, kontext, ansicht):
+        """Gelöscht oder auf einen anderen Tag verschoben: nicht nach oben.
+
+        Ohne Ersatz spränge die Auswahl an den Anfang, sobald der markierte
+        Eintrag weg ist — beim Löschen mehrerer Einträge nacheinander ein
+        Umweg bei jedem einzelnen.
+        """
+        from zeiterfassung.db import repo_eintraege
+
+        schluessel = _eintraege(kontext, ansicht.aktueller_tag())
+        ansicht.aktualisieren()
+        ansicht.tabelle.setCurrentCell(1, 0)
+
+        repo_eintraege.loeschen(kontext.conn, schluessel[1])
+        ansicht.aktualisieren()
+
+        assert ansicht.tabelle.currentRow() == 1
+        assert ansicht._gewaehlter_eintrag().id == schluessel[2]
+
+    def test_ohne_eintraege_ist_nichts_markiert(self, kontext, ansicht):
+        """Ein leerer Tag hat nichts zu markieren — und nichts zu bearbeiten."""
+        ansicht.aktualisieren()
+
+        assert ansicht.tabelle.rowCount() == 0
+        assert ansicht._gewaehlter_eintrag() is None
+        assert not ansicht.knopf_bearbeiten.isEnabled()

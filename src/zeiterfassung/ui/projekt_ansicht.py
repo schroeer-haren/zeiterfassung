@@ -57,7 +57,11 @@ class ProjektAnsicht(QWidget):
         self.tabelle.setTabKeyNavigation(True)
         self.tabelle.setAlternatingRowColors(True)
         self.tabelle.verticalHeader().setVisible(False)
-        self.tabelle.doubleClicked.connect(self.bearbeite_projekt)
+        # Nur ``itemActivated``, nicht zusätzlich ``doubleClicked``: Ein
+        # Doppelklick meldet auf macOS **beide** Signale nacheinander. Der erste
+        # Aufruf öffnet den Dialog, der beim Speichern die Liste neu aufbaut —
+        # der zweite öffnete danach einen zweiten. Unter Windows und Linux deckt
+        # ``activated`` zusätzlich die Eingabetaste mit ab.
         self.tabelle.itemActivated.connect(self.bearbeite_projekt)
         self.tabelle.itemSelectionChanged.connect(self._aktualisiere_knoepfe)
         self.tabelle.setAccessibleName("Projektliste")
