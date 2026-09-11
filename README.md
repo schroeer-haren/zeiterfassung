@@ -20,43 +20,41 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-### Der bequeme Weg
+### Einrichten
 
 ```bash
 cd <projektordner>
 uv run zeiterfassung
 ```
 
-Die Anwendung startet aus dem Quellordner und führt beim ersten Start durch die
-Einrichtung. Der **erste Schritt dort ist die Einrichtung als Kommando** — er lässt
-sich überspringen, aber ohne ihn bleibt die Anwendung auf diese eine Sitzung
-beschränkt und der automatische Start ist nicht möglich. Wird er ausgeführt,
-richtet sich die Anwendung selbst ein, startet einmal neu und führt die Einrichtung
-in der eingerichteten Fassung zu Ende.
+**Ein Befehl, auf allen drei Systemen derselbe.** Die Anwendung startet aus dem
+Quellordner und führt beim ersten Start durch die Einrichtung.
 
-Es gibt zusätzlich fertige Skripte, die dasselbe in einem Zug erledigen:
+Der **erste Schritt dort richtet die Anwendung als Kommando ein**: Sie erkennt
+selbst, dass sie noch direkt aus den Quellen läuft, richtet sich ein, startet einmal
+neu und führt die Einrichtung in der eingerichteten Fassung zu Ende. Danach steht
+`zeiterfassung` überall im Suchpfad, und der automatische Start ist möglich.
 
-```bash
-./installieren.sh          # macOS und Linux
-.\installieren.ps1         # Windows (PowerShell)
-```
+Der Schritt lässt sich überspringen — dann läuft die Anwendung nur, solange sie aus
+dem Quellordner gestartet wird. Nachholen lässt er sich jederzeit über
+*Hilfe → Einrichtung*.
 
-### Von Hand
+> Es gibt bewusst **keine** Installationsskripte wie `installieren.sh` oder
+> `installieren.ps1`: Eine Shell-Datei läuft nicht unter Windows, eine
+> PowerShell-Datei nicht unter macOS und Linux. Die Anwendung selbst ist der
+> Installer — das ist der einzige Weg, der überall gleich funktioniert.
 
-```bash
-uv tool install .
-```
-
-Das baut die Anwendung, legt sie in einen eigenen, abgeschotteten Bereich und stellt
-zwei Kommandos in den Suchpfad:
+### Was dabei entsteht
 
 | Kommando | Zweck |
 |---|---|
 | `zeiterfassung` | die Anwendung selbst |
 | `zeiterfassung-cli` | Diagnose und Sicherung auf der Konsole |
 
+Beide liegen unter `~/.local/bin` (unter Windows `%USERPROFILE%\.local\bin`).
+
 `uv tool install .` liest den Quellcode **einmal** ein. Änderst du später etwas am
-Code, wird das mit `uv tool upgrade zeiterfassung` übernommen — siehe
+Code, wird das mit `uv tool upgrade zeiterfassung --reinstall` übernommen — siehe
 [Aktualisieren](#aktualisieren).
 
 **Unter Windows** ist das Hauptkommando bewusst als `gui-script` eingetragen. Dadurch
@@ -65,15 +63,10 @@ Fenster mitlaufen lassen, das sich nicht schließen lässt.
 
 ### Erster Start
 
-```bash
-zeiterfassung
-```
-
-Beim ersten Start legt die Anwendung ihre Datenbank an und fragt in einem Dialog, was
-sie für die Auswertungen wissen muss: Wochenarbeitszeit, Arbeitstage, Bundesland, der
-übliche Arbeitsrahmen sowie Autostart, Tastenkürzel und Datenordner. Wer den Dialog
-einfach durchklickt, hat danach eine stimmige Einrichtung; über
-*Hilfe → Einrichtung* lässt er sich jederzeit erneut aufrufen.
+Die Einrichtung fragt in einem Dialog, was die Anwendung für die Auswertungen wissen
+muss: Wochenarbeitszeit, Arbeitstage, Bundesland, der übliche Arbeitsrahmen sowie
+Autostart, Tastenkürzel und Datenordner. Wer den Dialog einfach durchklickt, hat
+danach eine stimmige Einrichtung.
 
 ## Automatischer Start
 

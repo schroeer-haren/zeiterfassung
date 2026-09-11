@@ -172,6 +172,30 @@ class TestWindowsBesonderheiten:
 class TestKeinePlattformAnnahmen:
     """Stellen, an denen sich macOS-Eigenheiten einschleichen könnten."""
 
+    def test_keine_plattformspezifischen_skripte(self):
+        """Keine .sh-, .ps1- oder .bat-Dateien im Projektordner.
+
+        Eine Shell-Datei läuft nicht unter Windows, eine PowerShell-Datei nicht unter
+        macOS und Linux. Ein „Installationsskript“ wäre damit immer nur für einen Teil
+        der Nutzer da. Die Anwendung richtet sich stattdessen selbst ein — der Weg
+        über ``uv run zeiterfassung`` ist auf allen drei Systemen derselbe.
+        """
+        # parents[0] ist das Paket, parents[1] der src-Ordner, parents[2] das Projekt.
+        projektordner = Path(zeiterfassung.__file__).resolve().parents[2]
+        assert (projektordner / "pyproject.toml").is_file(), (
+            f"{projektordner} ist nicht der Projektordner — der Test würde ins Leere greifen."
+        )
+        gefunden = [
+            pfad.name
+            for muster in ("*.sh", "*.ps1", "*.bat", "*.cmd")
+            for pfad in projektordner.glob(muster)
+        ]
+        assert not gefunden, (
+            "Plattformspezifische Skripte im Projektordner: "
+            + ", ".join(sorted(gefunden))
+            + " — stattdessen gehört die Einrichtung in die Anwendung selbst."
+        )
+
     def test_keine_macos_pfade_im_code(self):
         verdaechtig = ("/Users/", "/Library/LaunchAgents", "/Applications/")
         for datei in _moduldateien():
