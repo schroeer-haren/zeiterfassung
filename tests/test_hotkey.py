@@ -343,3 +343,45 @@ class TestAusloesung:
         assert any("ausgelöst" in satz.message.lower() for satz in caplog.records), (
             "das Auslösen steht nicht im Protokoll"
         )
+
+
+class TestAnzeigeDerKombination:
+    """Die Statuszeile zeigt die Taste, die der Nutzer gedrückt hat.
+
+    Gemeldet war: „warum wird hier aus cmd + x dann ctrl + x?" Im Feld stand ⌘X,
+    darunter „Globales Tastenkürzel: Ctrl+X".
+
+    Beides ist dieselbe Kombination — ``PortableText`` schreibt die Befehlstaste
+    auf macOS als ``Ctrl``. Gespeichert wird bewusst in dieser Form: Sie ist
+    plattformunabhängig und bleibt lesbar, wenn die Daten woandershin wandern.
+    **Angezeigt** gehört aber die Schreibweise des Systems, sonst liest man eine
+    andere Taste als die eingestellte — und sucht den Fehler beim Dienst.
+    """
+
+    def test_die_meldung_nennt_die_taste_des_systems(self):
+        from PySide6.QtGui import QKeySequence
+
+        from zeiterfassung.system import hotkey as modul
+
+        class ScheinBackend:
+            def starte(self, sequenz, ausgeloest):
+                return None
+
+            def stoppe(self):
+                pass
+
+        dienst = HotkeyDienst(AppSignale())
+        alt = modul.backend_fuer
+        modul.backend_fuer = lambda *a, **k: ScheinBackend()
+        try:
+            status = dienst.setze("Ctrl+X")
+        finally:
+            modul.backend_fuer = alt
+
+        erwartet = QKeySequence("Ctrl+X").toString(
+            QKeySequence.SequenceFormat.NativeText
+        )
+        assert erwartet in status.meldung, (
+            f"die Meldung zeigt {status.meldung!r} statt der Taste des Systems "
+            f"({erwartet!r})"
+        )

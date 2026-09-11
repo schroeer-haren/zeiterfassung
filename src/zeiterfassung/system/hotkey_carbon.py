@@ -245,6 +245,23 @@ def lade_bibliothek() -> ctypes.CDLL | None:
     return bibliothek
 
 
+def ziel_ermitteln(bibliothek):
+    """Das Ereignisziel, an dem das Kürzel angemeldet wird.
+
+    **Nicht** ``GetApplicationEventTarget()``: Damit ließ sich das Kürzel
+    anmelden (Status 0, gültiges Handle), und der Rückruf kam trotzdem nie —
+    auch dann nicht, wenn die Anwendung im Vordergrund stand. Gemessen mit einem
+    Ereignis-Beobachter als Zeugen: Der Tastendruck kam im Prozess an
+    (Code 17, Merkmale ``0x180028``), der Carbon-Rückruf blieb aus.
+
+    ``GetEventDispatcherTarget()`` ist das Ziel, das die verbreitete
+    macOS-Bibliothek für genau diesen Zweck benutzt; danach löst das Kürzel aus.
+    """
+    bibliothek.GetEventDispatcherTarget.restype = ctypes.c_void_p
+    bibliothek.GetEventDispatcherTarget.argtypes = []
+    return bibliothek.GetEventDispatcherTarget()
+
+
 def _richte_ein(bibliothek) -> None:
     """Setzt Rückgabe- und Argumenttypen.
 
@@ -325,7 +342,7 @@ class CarbonHotkey:
         # Speicher, und der nächste Tastendruck beendet das Programm.
         self._rueckruf = _RUECKRUF(self._bei_hotkey)
 
-        ziel = bibliothek.GetApplicationEventTarget()
+        ziel = ziel_ermitteln(bibliothek)
         if not ziel:
             return "Der Tastaturdienst von macOS ist nicht verfügbar."
 

@@ -206,3 +206,51 @@ class TestDeckungDerTastentabelle:
         from zeiterfassung.system.hotkey import pruefe_sequenz
 
         assert pruefe_sequenz("Ctrl+Gibtsnicht") is not None
+
+
+class TestEreignisziel:
+    """An welchem Ziel das Kürzel angemeldet wird.
+
+    **Das ist die Stelle, an der es lag.** Mit ``GetApplicationEventTarget()``
+    ließ sich das Kürzel anmelden — Status 0, gültiges Handle —, und es löste
+    trotzdem nie aus. Die verbreitete macOS-Bibliothek für denselben Zweck
+    benutzt ``GetEventDispatcherTarget()``.
+
+    Nachweisen lässt sich der Unterschied hier nicht: Eingespiegelte
+    Tastendrücke — auch die von ``osascript`` — durchlaufen die
+    Hotkey-Erkennung des Systems nicht. Nur ein echter Fingertipp zeigt es.
+    Deshalb hält dieser Test die Entscheidung fest, statt sie zu belegen.
+    """
+
+    class _Funktion:
+        """Ein Aufruf, an dem sich ``restype`` setzen lässt."""
+
+        def __init__(self, wert):
+            self._wert = wert
+            self.gerufen = 0
+
+        def __call__(self):
+            self.gerufen += 1
+            return self._wert
+
+    def test_das_ziel_ist_der_ereignisverteiler(self):
+        verteiler = self._Funktion(4711)
+        anwendung = self._Funktion(4712)
+
+        class ScheinBibliothek:
+            GetEventDispatcherTarget = verteiler
+            GetApplicationEventTarget = anwendung
+
+        ziel = hotkey_carbon.ziel_ermitteln(ScheinBibliothek())
+
+        assert ziel == 4711
+        assert verteiler.gerufen == 1
+        assert anwendung.gerufen == 0, (
+            "GetApplicationEventTarget wird benutzt — damit löst das Kürzel nicht aus"
+        )
+
+    def test_ohne_ziel_gibt_es_keine_anmeldung(self):
+        class ScheinBibliothek:
+            GetEventDispatcherTarget = self._Funktion(None)
+
+        assert hotkey_carbon.ziel_ermitteln(ScheinBibliothek()) is None

@@ -64,6 +64,7 @@ import sys
 from dataclasses import dataclass
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, Slot
+from PySide6.QtGui import QKeySequence
 
 from zeiterfassung.domain.fehler import DomaenenFehler
 
@@ -215,6 +216,21 @@ def zu_pynput(sequenz: str) -> str:
             raise DomaenenFehler(f"Unbekannte Taste „{roh.strip()}“.")
 
     return "+".join(teile)
+
+
+def als_tastenfolge(sequenz: str) -> str:
+    """Schreibt ein Kürzel in der Schreibweise des Systems.
+
+    Gespeichert wird in der **portablen** Form (``PortableText``) — sie ist
+    plattformunabhängig und bleibt lesbar, wenn die Daten woandershin wandern.
+    Angezeigt gehört aber die Form des Systems: ``PortableText`` schreibt die
+    Befehlstaste auf macOS als ``Ctrl``, und im Feld darüber steht ``⌘``. Wer
+    „Ctrl+X" liest, obwohl er ⌘X gedrückt hat, hält das für eine andere Taste —
+    und sucht den Fehler beim Dienst statt in der Anzeige.
+    """
+    if not sequenz or not sequenz.strip():
+        return sequenz
+    return QKeySequence(sequenz).toString(QKeySequence.SequenceFormat.NativeText)
 
 
 def pruefe_sequenz(sequenz: str) -> str | None:
@@ -373,7 +389,7 @@ class HotkeyDienst(QObject):
         )
         self._status = HotkeyStatus(
             aktiv=True,
-            meldung=f"Globales Tastenkürzel: {sequenz}",
+            meldung=f"Globales Tastenkürzel: {als_tastenfolge(sequenz)}",
             grund=GRUND_OK,
         )
         return self._status
