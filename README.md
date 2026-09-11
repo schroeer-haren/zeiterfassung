@@ -5,17 +5,154 @@ Alle Daten bleiben auf dem eigenen Rechner — kein Server, keine Anmeldung, kei
 
 ![Zeiterfassung](src/zeiterfassung/ressourcen/icon_256.png)
 
-## Starten
+## Installation
+
+### Voraussetzungen
+
+[`uv`](https://docs.astral.sh/uv/) — ein einzelnes Werkzeug, das Python und alle
+Abhängigkeiten selbst mitbringt. Es muss kein Python vorinstalliert sein.
 
 ```bash
-uv run zeiterfassung          # Anwendung starten
-uv run pytest                 # Tests (laufen in unter zwei Sekunden)
-uv tool install .             # als Kommando "zeiterfassung" installieren
+# macOS und Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-Wer das Kommando dauerhaft im Suchpfad haben möchte, installiert es einmal mit
-`uv tool install .` und kann danach `zeiterfassung` von überall aufrufen — das ist
-auch die Voraussetzung dafür, dass der automatische Start funktioniert.
+### Installieren
+
+```bash
+cd <projektordner>
+uv tool install .
+```
+
+Das baut die Anwendung, legt sie in einen eigenen, abgeschotteten Bereich und stellt
+zwei Kommandos in den Suchpfad:
+
+| Kommando | Zweck |
+|---|---|
+| `zeiterfassung` | die Anwendung selbst |
+| `zeiterfassung-cli` | Diagnose und Sicherung auf der Konsole |
+
+`uv tool install .` liest den Quellcode **einmal** ein. Änderst du später etwas am
+Code, wird das mit `uv tool upgrade zeiterfassung` übernommen — siehe
+[Aktualisieren](#aktualisieren).
+
+**Unter Windows** ist das Hauptkommando bewusst als `gui-script` eingetragen. Dadurch
+startet es ohne Konsolenfenster; ein gewöhnliches Kommando würde dort ein schwarzes
+Fenster mitlaufen lassen, das sich nicht schließen lässt.
+
+### Starten
+
+```bash
+zeiterfassung
+```
+
+Beim ersten Start legt die Anwendung ihre Datenbank an und ist sofort benutzbar.
+Ein Projekt anlegen, Zeiten erfassen — fertig.
+
+### Ohne Installation ausprobieren
+
+```bash
+uv run zeiterfassung
+```
+
+Das startet die Anwendung direkt aus dem Projektordner, ohne etwas einzurichten. Für
+den automatischen Start wird allerdings das installierte Kommando gebraucht — die
+Anmeldung kann nicht wissen, in welchem Ordner der Quellcode liegt.
+
+## Automatischer Start
+
+Die Anwendung soll beim Anmelden im Hintergrund starten und im Tray warten. So
+richtest du das ein:
+
+1. `zeiterfassung` starten
+2. **Einstellungen → Betrieb**
+3. **„Beim Anmelden automatisch starten"** ankreuzen
+
+Das war es. Die Einstellung wirkt sofort — ein Neustart ist nicht nötig. Beim
+nächsten Anmelden erscheint das Symbol in der Menüleiste bzw. im Infobereich.
+
+Was dabei im Einzelnen passiert:
+
+| System | Wo der Eintrag landet |
+|---|---|
+| macOS | `~/Library/LaunchAgents/de.zeiterfassung.app.plist` |
+| Windows | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Linux | `~/.config/autostart/zeiterfassung.desktop` |
+
+Die Anwendung zeigt den Zustand **immer so an, wie das System ihn tatsächlich
+sieht** — nicht, was zuletzt eingestellt wurde. Löschst du den Eintrag von Hand, ist
+das Häkchen beim nächsten Öffnen wieder weg. Das ist Absicht: Eine Anzeige, die
+etwas anderes behauptet als die Wirklichkeit, wäre schlimmer als keine.
+
+**Wieder abschalten:** Häkchen entfernen. Der Eintrag wird dann aus dem System
+entfernt, die Daten bleiben unangetastet.
+
+**Warum es das installierte Kommando braucht:** Der Eintrag verweist auf einen
+festen Pfad. Beim Start aus dem Quellordner (`uv run`) wäre nicht klar, welcher das
+sein soll — die Anmeldung kennt dein Terminal nicht.
+
+### Nachprüfen, ob es geklappt hat
+
+```bash
+# macOS: ist der Dienst eingetragen?
+launchctl list | grep zeiterfassung
+
+# Linux: liegt die Datei da?
+cat ~/.config/autostart/zeiterfassung.desktop
+
+# Windows (Eingabeaufforderung): steht der Wert in der Registry?
+reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Zeiterfassung
+```
+
+### Wenn der Start nicht klappt
+
+Die Anwendung schreibt beim Start ins Protokoll. Wo das liegt, steht unter
+[Wo die Daten liegen](#wo-die-daten-liegen); der Weg dorthin führt am schnellsten
+über **Hilfe → Protokolldatei anzeigen**. Ein Blick hinein beantwortet fast immer,
+woran es lag.
+
+Häufige Ursachen:
+
+- **Das Kommando wurde nach der Installation verschoben.** Der Eintrag zeigt auf den
+  alten Pfad. Einmal den Schalter aus- und wieder einschalten.
+- **macOS hat die Anwendung beim Start blockiert.** Unter
+  *Systemeinstellungen → Datenschutz & Sicherheit* nachsehen.
+- **Der Rechner wurde nur in den Ruhezustand versetzt**, nicht neu angemeldet. Der
+  Eintrag greift beim Anmelden, nicht beim Aufwachen.
+
+## Aktualisieren
+
+Nach Änderungen am Quellcode:
+
+```bash
+cd <projektordner>
+uv tool upgrade zeiterfassung --reinstall
+```
+
+Beim nächsten Start bringt die Anwendung die Datenbank selbstständig auf den neuen
+Stand und legt vorher eine Sicherung an. Ein händisches Eingreifen ist nicht nötig.
+
+> **Hinweis für macOS:** Nach einem Update kann die Freigabe für die
+> Bedienungshilfen erneuert werden müssen. macOS merkt sich die Freigabe am
+> Programm, und das ändert sich bei einer Neuinstallation. Falls das globale
+> Tastenkürzel danach nicht mehr auslöst: in den Systemeinstellungen einmal
+> entfernen und neu hinzufügen.
+
+## Deinstallieren
+
+```bash
+# Automatischen Start zuerst abschalten (Häkchen in den Einstellungen entfernen),
+# dann:
+uv tool uninstall zeiterfassung
+```
+
+Damit sind die Kommandos entfernt. Die **Daten bleiben liegen** — das ist Absicht,
+denn niemand möchte beim Ausprobieren seine erfassten Zeiten verlieren. Wer auch die
+Daten loswerden will, löscht den Datenordner (siehe unten) samt dem Unterordner
+`backups/`.
 
 ## Funktionen
 

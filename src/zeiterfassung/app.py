@@ -75,7 +75,9 @@ def _oeffne_kontext(app: QApplication):
 
 def main() -> int:
     """Einstiegspunkt der Anwendung."""
-    app = QApplication(sys.argv)
+    # Eine bereits vorhandene Instanz wird wiederverwendet: Qt lässt nur eine
+    # zu, und ein zweiter Versuch endet mit einem Fehler statt mit einem Fenster.
+    app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
@@ -127,6 +129,10 @@ def main() -> int:
     app.aboutToQuit.connect(hotkey.beenden)
     app.aboutToQuit.connect(tray.beenden)
     app.aboutToQuit.connect(kontext.schliessen)
+
+    # Ohne diese Zeile läuft main() durch, startet die Ereignisschleife nie und
+    # gibt None zurück — das Fenster blitzt kurz auf und verschwindet wieder.
+    return app.exec()
 
 
 if __name__ == "__main__":
