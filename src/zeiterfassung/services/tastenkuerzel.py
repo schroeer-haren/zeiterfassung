@@ -71,8 +71,9 @@ STANDARD_KUERZEL: tuple[KuerzelDefinition, ...] = (
     KuerzelDefinition("ansicht.woche", "Reiter „Woche“", "Ctrl+2", "Ansicht"),
     KuerzelDefinition("ansicht.projekte", "Reiter „Projekte“", "Ctrl+3", "Ansicht"),
     KuerzelDefinition("ansicht.statistik", "Reiter „Statistik“", "Ctrl+4", "Ansicht"),
+    KuerzelDefinition("ansicht.urlaub", "Reiter „Urlaub“", "Ctrl+5", "Ansicht"),
     KuerzelDefinition(
-        "ansicht.einstellungen", "Reiter „Einstellungen“", "Ctrl+5", "Ansicht"
+        "ansicht.einstellungen", "Reiter „Einstellungen“", "Ctrl+6", "Ansicht"
     ),
     KuerzelDefinition(
         "ansicht.kuerzel", "Übersicht der Tastenkürzel", "Ctrl+Shift+K", "Ansicht"

@@ -14,6 +14,7 @@ from zeiterfassung.services.tastenkuerzel import STANDARD_KUERZEL, lade_kuerzel
 from zeiterfassung.ui.einstellungen_ansicht import EinstellungenAnsicht
 from zeiterfassung.ui.projekt_ansicht import ProjektAnsicht
 from zeiterfassung.ui.statistik_ansicht import StatistikAnsicht
+from zeiterfassung.ui.urlaub_ansicht import UrlaubAnsicht
 from zeiterfassung.ui.tag_ansicht import TagAnsicht
 from zeiterfassung.ui.tastenkuerzel_ansicht import TastenkuerzelAnsicht
 from zeiterfassung.ui.woche_ansicht import WochenAnsicht
@@ -63,6 +64,7 @@ class Hauptfenster(QMainWindow):
         self.woche_ansicht = WochenAnsicht(self.kontext)
         self.projekt_ansicht = ProjektAnsicht(self.kontext)
         self.statistik_ansicht = StatistikAnsicht(self.kontext)
+        self.urlaub_ansicht = UrlaubAnsicht(self.kontext)
         self.einstellungen_ansicht = EinstellungenAnsicht(self.kontext)
         self.tastenkuerzel_ansicht = TastenkuerzelAnsicht(self.kontext)
 
@@ -70,6 +72,7 @@ class Hauptfenster(QMainWindow):
         self.reiter.addTab(self.woche_ansicht, "Woche")
         self.reiter.addTab(self.projekt_ansicht, "Projekte")
         self.reiter.addTab(self.statistik_ansicht, "Statistik")
+        self.reiter.addTab(self.urlaub_ansicht, "Urlaub")
         self.reiter.addTab(self.einstellungen_ansicht, "Einstellungen")
         self.reiter.addTab(self.tastenkuerzel_ansicht, "Tastenkürzel")
 
@@ -103,8 +106,9 @@ class Hauptfenster(QMainWindow):
             "ansicht.woche": lambda: self.reiter.setCurrentIndex(1),
             "ansicht.projekte": lambda: self.reiter.setCurrentIndex(2),
             "ansicht.statistik": lambda: self.reiter.setCurrentIndex(3),
-            "ansicht.einstellungen": lambda: self.reiter.setCurrentIndex(4),
-            "ansicht.kuerzel": lambda: self.reiter.setCurrentIndex(5),
+            "ansicht.urlaub": lambda: self.reiter.setCurrentIndex(4),
+            "ansicht.einstellungen": lambda: self.reiter.setCurrentIndex(5),
+            "ansicht.kuerzel": lambda: self.reiter.setCurrentIndex(6),
             "projekt.neu": self.projekt_ansicht.neues_projekt,
             "daten.sichern": self._sichere_jetzt,
             "datei.beenden": self.beenden,
@@ -157,6 +161,7 @@ class Hauptfenster(QMainWindow):
             "ansicht.woche",
             "ansicht.projekte",
             "ansicht.statistik",
+            "ansicht.urlaub",
             "ansicht.einstellungen",
         ):
             gehen.addAction(self.aktionen[kennung])
