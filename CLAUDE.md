@@ -223,8 +223,18 @@ Carbon heißt die Befehlstaste `cmdKey`. Wörtlich übersetzt würde `Ctrl+Alt+T
 statt zu ⌘⌥T — und löste nicht aus, obwohl „eingerichtet" gemeldet wurde. Die
 Umrechnung folgt deshalb **Qt**, nicht dem Wörterbuch.
 
-Wer hier etwas ändert, sollte nachmessen: `werkzeuge/durchlauf.py` zeigt, ob noch
-auslöst. Windows und Linux behalten pynput.
+**Das Kürzel lässt sich nicht automatisch prüfen.** Eingespiegelte Tastendrücke —
+`CGEventPost` ebenso wie `osascript` — durchlaufen die Hotkey-Erkennung des Systems
+**nicht**. Ein Ereignis-Beobachter sieht sie, ein angemeldetes Kürzel nicht. Wer
+damit prüft, misst nichts und hält ein funktionierendes Kürzel für kaputt. Nur ein
+echter Fingertipp zeigt, ob es wirkt; im Protokoll steht dann „Globales
+Tastenkürzel ausgelöst".
+
+**Das Ziel der Anmeldung ist `GetEventDispatcherTarget()`, nicht
+`GetApplicationEventTarget()`.** Mit dem Anwendungsziel gelingt die Anmeldung
+(Status 0, gültiges Handle) und das Kürzel löst trotzdem nie aus. Die verbreitete
+Bibliothek für denselben Zweck benutzt den Ereignisverteiler. Windows und Linux
+behalten pynput.
 
 **`QApplication.setQuitOnLastWindowClosed(False)`** ist gesetzt: Das Schließen des
 Fensters legt es in den Tray. Beendet wird über `Hauptfenster.beenden()`.
