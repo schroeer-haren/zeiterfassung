@@ -6,12 +6,53 @@ jede Testdatei eigenständig und kann ohne Pfadakrobatik laufen.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from zeiterfassung.domain.modelle import Abwesenheit, Projekt, Zeiteintrag
 from zeiterfassung.konstanten import AbwesenheitsArt
+
+
+def setze_einrichtungsmarke(datenordner: Path) -> None:
+    """Trägt im Datenordner ein, dass die Einrichtung durchlaufen wurde.
+
+    **Diese Marke entschärft eine Zeitbombe.** ``app.main()`` plant die Einrichtung
+    mit 400 ms Verzögerung (``QTimer.singleShot``). Der Zeitgeber hängt an der
+    Anwendung, nicht am Test — er überlebt ihn. Fehlt die Marke, öffnet er beim
+    nächsten ``processEvents()`` den Einrichtungsdialog, und der startet eine
+    **eigene Ereignisschleife**. Die Testsuite bleibt dann für immer stehen, und
+    zwar an einer Stelle, die mit der Ursache nichts zu tun hat: Es trifft den
+    nächsten Test, der Ereignisse verarbeitet.
+
+    Genau das ist passiert. Zwei Testläufe standen über eine Stunde, und die
+    Suche führte zunächst zur falschen Datei.
+    """
+    pfad = datenordner / "zeiterfassung.db"
+    if not pfad.exists():
+        return
+    from zeiterfassung.services import einstellungen
+
+    conn = sqlite3.connect(pfad)
+    try:
+        einstellungen.markiere_einrichtung_fertig(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def einrichtung_abgeschlossen(tmp_path):
+    """Entschärft den zurückgelassenen Zeitgeber nach dem Test.
+
+    Für Testdateien, die ``app.main()`` wirklich ausführen. Sie hinterlassen ein
+    offenes Fenster samt Zeitgeber; ohne diese Zeile stürzt das den **nächsten**
+    Test in einen Hänger, der mit ihm nichts zu tun hat.
+    """
+    yield
+    setze_einrichtungsmarke(tmp_path)
 
 #: Ein Montag mitten im Jahr 2026 — Bezugstag für die meisten Tests.
 MONTAG = date(2026, 9, 7)

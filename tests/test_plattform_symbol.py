@@ -23,6 +23,12 @@ import pytest
 # Ohne Bildschirm — es geht um die Aufrufe, nicht um die Darstellung.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Diese Datei führt ``app.main()`` wirklich aus. Das hinterlässt ein offenes
+# Fenster samt Zeitgeber, der 400 ms später die Einrichtung öffnen will — siehe
+# ``conftest.setze_einrichtungsmarke``. Ohne die Entschärfung stürzt das den
+# nächsten Test in einen Hänger, der mit dieser Datei nichts zu tun hat.
+pytestmark = pytest.mark.usefixtures("einrichtung_abgeschlossen")
+
 
 # -- Attrappen ---------------------------------------------------------------
 

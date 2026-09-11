@@ -18,6 +18,12 @@ import pytest
 # Ohne Bildschirm — es geht um den Ablauf, nicht um die Darstellung.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Diese Datei führt ``app.main()`` wirklich aus. Das hinterlässt ein offenes
+# Fenster samt Zeitgeber, der 400 ms später die Einrichtung öffnen will — siehe
+# ``conftest.setze_einrichtungsmarke``. Ohne die Entschärfung stürzt das den
+# nächsten Test in einen Hänger, der mit dieser Datei nichts zu tun hat.
+pytestmark = pytest.mark.usefixtures("einrichtung_abgeschlossen")
+
 
 @pytest.fixture
 def umgebung(tmp_path, monkeypatch):
@@ -136,3 +142,67 @@ class TestQuelltext:
             f"main() gibt {ast.unparse(letzte.value)!r} zurück statt des Ergebnisses "
             "der Ereignisschleife."
         )
+
+
+class TestZurueckgelassenerZeitgeber:
+    """Der Zeitgeber, den ``main()`` hinterlässt — und seine Wirkung auf andere.
+
+    ``main()`` plant die Einrichtung mit 400 ms Verzögerung. Der Zeitgeber hängt
+    an der Anwendung und überlebt den Test. Öffnet er später, startet er eine
+    eigene Ereignisschleife — und die Suite bleibt an einer Stelle stehen, die
+    mit der Ursache nichts zu tun hat. Genau das ist passiert: Zwei Testläufe
+    standen über eine Stunde, und die Suche führte zur falschen Datei.
+
+    Die beiden Tests hier gehören zusammen: der erste zeigt, dass der Zeitgeber
+    überhaupt zuschlägt, der zweite, dass die Marke ihn entschärft.
+    """
+
+    @staticmethod
+    def _fange_dialoge(monkeypatch) -> list[int]:
+        """Ersetzt das Öffnen des Einrichtungsdialogs durch ein Mitschreiben.
+
+        Ersetzt wird ``exec``, nicht der Dialog: So lässt sich zählen, dass er
+        geöffnet **würde** — ohne dass eine Ereignisschleife den Test anhält.
+        """
+        from zeiterfassung.ui import einrichtung as modul
+
+        geoeffnet: list[int] = []
+        monkeypatch.setattr(
+            modul.EinrichtungsDialog, "exec", lambda self: geoeffnet.append(1) or 0
+        )
+        return geoeffnet
+
+    def test_ohne_marke_oeffnet_der_zeitgeber_die_einrichtung(
+        self, umgebung, ohne_ereignisschleife, monkeypatch
+    ):
+        """Die Gegenprobe: Ohne diese Erkenntnis wäre der zweite Test wertlos."""
+        from PySide6.QtTest import QTest
+
+        from zeiterfassung.app import main
+
+        geoeffnet = self._fange_dialoge(monkeypatch)
+
+        main()
+        QTest.qWait(600)  # länger als die 400 ms
+
+        assert geoeffnet, (
+            "der Zeitgeber hat die Einrichtung nicht geöffnet — dann prüft der "
+            "zweite Test nichts"
+        )
+
+    def test_mit_marke_bleibt_sie_zu(
+        self, umgebung, ohne_ereignisschleife, monkeypatch
+    ):
+        """Die Wirkung der Entschärfung — noch im Test nachgestellt."""
+        from PySide6.QtTest import QTest
+
+        from conftest import setze_einrichtungsmarke
+        from zeiterfassung.app import main
+
+        geoeffnet = self._fange_dialoge(monkeypatch)
+
+        main()
+        setze_einrichtungsmarke(umgebung)
+        QTest.qWait(600)
+
+        assert not geoeffnet
