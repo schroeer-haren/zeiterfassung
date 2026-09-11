@@ -71,6 +71,55 @@ def ansicht(gefuellt):
     seite.deleteLater()
 
 
+class TestFelder:
+    """Wie die Zahlenfelder aussehen.
+
+    Ein Feld, das sich über die ganze Breite zieht, sieht aus wie ein Textfeld und
+    lädt zum Vertippen ein. Die übrigen Zahlenfelder der Seite sind schmal; diese
+    hier sollen es auch sein.
+    """
+
+    def test_das_alter_feld_bleibt_schmal(self, ansicht):
+        feld = ansicht.feld_sicherungsalter
+        assert feld.maximumWidth() <= 200, (
+            f"das Feld zieht sich über die ganze Breite ({feld.maximumWidth()} px)"
+        )
+
+    def test_der_laengste_wert_passt_hinein(self, ansicht):
+        """Schmal ja — aber abgeschnitten darf nichts sein.
+
+        Gemessen wird die Breite des Textes in der Schrift des Feldes, nicht
+        ``sizeHint``: Das gibt bei einem Drehfeld nur die Vorgabe der Plattform
+        zurück und sagt nichts über den Inhalt.
+        """
+        from PySide6.QtGui import QFontMetrics
+
+        feld = ansicht.feld_sicherungsalter
+        feld.setValue(feld.maximum())
+        masse = QFontMetrics(feld.font())
+        text = masse.horizontalAdvance(feld.text())
+
+        # Neben dem Text braucht es Platz für die beiden Pfeilknöpfe.
+        assert text + 24 <= feld.width(), (
+            f"„{feld.text()}“ braucht {text} px, das Feld ist {feld.width()} px breit"
+        )
+
+    def test_die_urlaubsfelder_bleiben_schmal(self, ansicht):
+        from PySide6.QtGui import QFontMetrics
+
+        for name in ("feld_urlaubsanspruch", "feld_uebertrag"):
+            feld = getattr(ansicht, name)
+            assert feld.maximumWidth() <= 200, (
+                f"{name} zieht sich über die ganze Breite ({feld.maximumWidth()} px)"
+            )
+
+            feld.setValue(feld.maximum())
+            masse = QFontMetrics(feld.font())
+            assert masse.horizontalAdvance(feld.text()) + 24 <= feld.width(), (
+                f"{name}: der längste Wert passt nicht hinein"
+            )
+
+
 class TestGefahrenzone:
     def test_die_gruppe_ist_vorhanden(self, ansicht):
         from PySide6.QtWidgets import QGroupBox
@@ -274,7 +323,7 @@ class TestSicherungsdialog:
                 knopf.text() for knopf in dialog.findChildren(modul_knopf())
             }
             assert "Jetzt sichern" in beschriftungen
-            assert "Einspielen …" in beschriftungen
+            assert "Wiederherstellen …" in beschriftungen
             assert "Ordner öffnen" in beschriftungen
         finally:
             dialog.deleteLater()

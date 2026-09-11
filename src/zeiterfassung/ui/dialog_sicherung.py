@@ -102,7 +102,11 @@ class SicherungDialog(QDialog):
         self.knopf_sichern.setDefault(True)
         self.knopf_sichern.clicked.connect(self._sichere)
 
-        self.knopf_einspielen = QPushButton("Einspielen …")
+        self.knopf_einspielen = QPushButton("Wiederherstellen …")
+        self.knopf_einspielen.setToolTip(
+            "Spielt die gewählte Sicherung ein. Der jetzige Stand wird vorher\n"
+            "beiseitegelegt, damit sich das rückgängig machen lässt."
+        )
         self.knopf_einspielen.clicked.connect(self._spiele_ein)
 
         self.knopf_ordner = QPushButton("Ordner öffnen")

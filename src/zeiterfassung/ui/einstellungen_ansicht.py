@@ -35,6 +35,23 @@ from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
 
 
+def _begrenze_auf_inhalt(feld, breitester_text: str) -> None:
+    """Gibt einem Drehfeld die Breite, die sein längster Wert braucht.
+
+    Ohne Grenze zieht sich das Feld in einem Formular über die ganze Breite und
+    sieht dann aus wie ein Textfeld — die übrigen Zahlenfelder der Seite sind
+    schmal.
+
+    Gemessen statt geraten: Eine feste Zahl in Pixeln passt bei einer anderen
+    Schriftgröße womöglich nicht mehr, und der längste Wert wäre abgeschnitten.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    masse = QFontMetrics(feld.font())
+    # Die beiden Pfeilknöpfe rechts und etwas Luft an den Seiten.
+    feld.setFixedWidth(masse.horizontalAdvance(breitester_text) + 40)
+
+
 class EinstellungenAnsicht(QWidget):
     """Alle Einstellungen an einer Stelle."""
 
@@ -237,6 +254,7 @@ class EinstellungenAnsicht(QWidget):
         self.feld_sicherungsalter = QSpinBox()
         self.feld_sicherungsalter.setRange(0, 3650)
         self.feld_sicherungsalter.setSuffix(" Tage")
+        _begrenze_auf_inhalt(self.feld_sicherungsalter, "3650 Tage")
         self.feld_sicherungsalter.setSpecialValueText("nur die neuesten behalten")
         self.feld_sicherungsalter.setToolTip(
             "Sicherungen, die älter sind, werden beim Anlegen einer neuen entfernt. "
@@ -252,7 +270,11 @@ class EinstellungenAnsicht(QWidget):
         layout.addWidget(self.anzeige_sicherungen)
 
         knoepfe = QHBoxLayout()
-        self.knopf_sicherungen = QPushButton("Sicherungen anzeigen …")
+        self.knopf_sicherungen = QPushButton("Sicherungen …")
+        self.knopf_sicherungen.setToolTip(
+            "Zeigt alle Sicherungen. Dort lässt sich eine auswählen, ansehen und\n"
+            "wiederherstellen."
+        )
         self.knopf_sicherungen.clicked.connect(self._oeffne_sicherungsdialog)
 
         knopf_ordner = QPushButton("Ordner öffnen")
@@ -627,5 +649,6 @@ def _tage_feld() -> QDoubleSpinBox:
     feld.setSingleStep(0.5)
     feld.setRange(0.0, 365.0)
     feld.setSuffix(" Tage")
+    _begrenze_auf_inhalt(feld, "365,0 Tage")
     feld.setToolTip("Halbe Tage sind möglich, etwa 2,5 für einen halben Urlaubstag.")
     return feld
