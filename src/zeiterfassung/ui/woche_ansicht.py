@@ -315,6 +315,10 @@ class WochenAnsicht(QWidget):
 
     def aktualisieren(self) -> None:
         """Baut alle sieben Tage und die Summen vollständig aus der Datenbank neu auf."""
+        # Beim Beenden wird die Datenbank geschlossen; danach darf nichts mehr
+        # nachgeladen werden.
+        if not self.kontext.ist_offen:
+            return
         von = self._woche
         bis = von + timedelta(days=TAGE_PRO_WOCHE - 1)
 

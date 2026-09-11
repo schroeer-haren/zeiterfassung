@@ -34,6 +34,10 @@ class Kontext(QObject):
 
         self._feiertage: FeiertagsProvider | None = None
         self._feiertage_bundesland: str | None = None
+        #: Beim Beenden wird die Verbindung geschlossen. Ansichten, die danach noch
+        #: auf Signale reagieren, würden dann auf eine geschlossene Datenbank
+        #: zugreifen — deshalb fragen sie vorher danach.
+        self.ist_offen = True
 
     @property
     def arbeitszeit(self) -> Arbeitszeit:
@@ -61,7 +65,13 @@ class Kontext(QObject):
         self.bus.einstellungen_geaendert.emit()
 
     def schliessen(self) -> None:
-        """Gibt die Datenbankverbindung frei."""
+        """Gibt die Datenbankverbindung frei.
+
+        Das Merkmal ``ist_offen`` wird **vor** dem Schließen zurückgesetzt: Die
+        Ansichten erfahren vom Beenden über Qt-Signale und könnten sonst versuchen,
+        noch schnell etwas nachzuladen — auf eine Verbindung, die es nicht mehr gibt.
+        """
+        self.ist_offen = False
         try:
             self.conn.close()
         except sqlite3.Error:

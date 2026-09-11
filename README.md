@@ -20,10 +20,30 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-### Installieren
+### Der bequeme Weg
 
 ```bash
 cd <projektordner>
+uv run zeiterfassung
+```
+
+Die Anwendung startet aus dem Quellordner und führt beim ersten Start durch die
+Einrichtung. Der **erste Schritt dort ist die Einrichtung als Kommando** — er lässt
+sich überspringen, aber ohne ihn bleibt die Anwendung auf diese eine Sitzung
+beschränkt und der automatische Start ist nicht möglich. Wird er ausgeführt,
+richtet sich die Anwendung selbst ein, startet einmal neu und führt die Einrichtung
+in der eingerichteten Fassung zu Ende.
+
+Es gibt zusätzlich fertige Skripte, die dasselbe in einem Zug erledigen:
+
+```bash
+./installieren.sh          # macOS und Linux
+.\installieren.ps1         # Windows (PowerShell)
+```
+
+### Von Hand
+
+```bash
 uv tool install .
 ```
 
@@ -43,24 +63,17 @@ Code, wird das mit `uv tool upgrade zeiterfassung` übernommen — siehe
 startet es ohne Konsolenfenster; ein gewöhnliches Kommando würde dort ein schwarzes
 Fenster mitlaufen lassen, das sich nicht schließen lässt.
 
-### Starten
+### Erster Start
 
 ```bash
 zeiterfassung
 ```
 
-Beim ersten Start legt die Anwendung ihre Datenbank an und ist sofort benutzbar.
-Ein Projekt anlegen, Zeiten erfassen — fertig.
-
-### Ohne Installation ausprobieren
-
-```bash
-uv run zeiterfassung
-```
-
-Das startet die Anwendung direkt aus dem Projektordner, ohne etwas einzurichten. Für
-den automatischen Start wird allerdings das installierte Kommando gebraucht — die
-Anmeldung kann nicht wissen, in welchem Ordner der Quellcode liegt.
+Beim ersten Start legt die Anwendung ihre Datenbank an und fragt in einem Dialog, was
+sie für die Auswertungen wissen muss: Wochenarbeitszeit, Arbeitstage, Bundesland, der
+übliche Arbeitsrahmen sowie Autostart, Tastenkürzel und Datenordner. Wer den Dialog
+einfach durchklickt, hat danach eine stimmige Einrichtung; über
+*Hilfe → Einrichtung* lässt er sich jederzeit erneut aufrufen.
 
 ## Automatischer Start
 

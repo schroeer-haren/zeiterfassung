@@ -319,6 +319,10 @@ class StatistikAnsicht(QWidget):
 
     def aktualisieren(self) -> None:
         """Rechnet alle sechs Abschnitte neu und schreibt sie in die Anzeige."""
+        # Beim Beenden wird die Datenbank geschlossen; danach darf nichts mehr
+        # nachgeladen werden.
+        if not self.kontext.ist_offen:
+            return
         if self._von > self._bis:
             self._bis = self._von
         conn = self.kontext.conn

@@ -1,0 +1,135 @@
+"""Die Anwendung als Kommando einrichten.
+
+Wird die Zeiterfassung mit ``uv run zeiterfassung`` aus dem Quellordner gestartet,
+existiert sie nur für diese eine Sitzung: kein Eintrag im Suchpfad, und damit auch
+kein automatischer Start — der Anmeldung fehlt der Pfad, aus dem sie kommen soll.
+
+Diese Stelle schließt die Lücke: Sie erkennt, ob die Anwendung als Kommando
+eingerichtet ist, kann das nachholen und anschließend die eingerichtete Fassung
+starten. Danach kann sich der Aufrufer beenden; die neue Fassung übernimmt, und
+die Einrichtung läuft dort weiter.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+#: Name des Kommandos, unter dem die Anwendung im Suchpfad steht.
+KOMMANDONAME = "zeiterfassung"
+
+
+def laeuft_aus_quellordner() -> bool:
+    """Sagt, ob die Anwendung aus dem Quellordner läuft statt aus einer Installation.
+
+    Unterschieden wird am Ort des Pakets: Liegt es in ``site-packages``, wurde es
+    eingerichtet; liegt es in einem ``src``-Ordner, läuft es direkt aus den Quellen.
+    """
+    paket = Path(__file__).resolve()
+    return "site-packages" not in paket.parts
+
+
+def quellordner() -> Path | None:
+    """Der Ordner mit der ``pyproject.toml`` — die Quelle für die Installation.
+
+    Vom Paket aus wird aufwärts gesucht, bis eine ``pyproject.toml`` auftaucht.
+    Damit findet die Stelle den Ordner unabhängig davon, wie tief das Paket liegt.
+    """
+    for ordner in Path(__file__).resolve().parents:
+        if (ordner / "pyproject.toml").is_file():
+            return ordner
+    return None
+
+
+def kommandopfade() -> tuple[Path, ...]:
+    """Wo das eingerichtete Kommando liegen kann.
+
+    ``uv tool`` legt seine Programme in ``~/.local/bin`` ab — unter Windows mit der
+    Endung ``.exe``.
+    """
+    bin_ordner = Path.home() / ".local" / "bin"
+    return (
+        bin_ordner / f"{KOMMANDONAME}.exe",
+        bin_ordner / KOMMANDONAME,
+    )
+
+
+def finde_kommando() -> Path | None:
+    """Das eingerichtete Kommando, falls es eines gibt."""
+    for pfad in kommandopfade():
+        if pfad.is_file():
+            return pfad
+    return None
+
+
+def ist_eingerichtet() -> bool:
+    """Sagt, ob die Anwendung als Kommando eingerichtet ist."""
+    return finde_kommando() is not None
+
+
+def installiere() -> str | None:
+    """Richtet die Anwendung als Kommando ein.
+
+    Gibt ``None`` zurück, wenn es geklappt hat — sonst eine deutsche Meldung mit der
+    Ursache. Der Aufruf kann einige Sekunden dauern: Abhängigkeiten werden geprüft
+    und das Kommando angelegt.
+    """
+    quelle = quellordner()
+    if quelle is None:
+        return (
+            "Der Quellordner ließ sich nicht finden. Die Anwendung lässt sich von "
+            "Hand einrichten: uv tool install ."
+        )
+
+    try:
+        ergebnis = subprocess.run(
+            ["uv", "tool", "install", "--force", str(quelle)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except FileNotFoundError:
+        return (
+            "Das Werkzeug „uv“ wurde nicht gefunden. Ohne es lässt sich die "
+            "Anwendung nicht einrichten."
+        )
+    except subprocess.TimeoutExpired:
+        return "Die Einrichtung hat zu lange gedauert und wurde abgebrochen."
+
+    if ergebnis.returncode != 0:
+        meldung = (ergebnis.stderr or ergebnis.stdout or "").strip()
+        return meldung or "Die Einrichtung ist fehlgeschlagen."
+
+    if not ist_eingerichtet():
+        return (
+            "Die Einrichtung lief durch, aber das Kommando wurde nicht gefunden. "
+            "Bitte nachsehen unter: " + str(kommandopfade()[0].parent)
+        )
+    return None
+
+
+def starte_eingerichtete() -> str | None:
+    """Startet die eingerichtete Fassung als eigenständigen Prozess.
+
+    Der Aufrufer sollte sich danach beenden: Zwei Instanzen würden sich um dieselbe
+    Datenbank streiten, und die Sperre ließe ohnehin nur eine zu.
+
+    Gibt ``None`` zurück, wenn der Start gelungen ist — sonst eine Meldung.
+    """
+    kommando = finde_kommando()
+    if kommando is None:
+        return "Es ist kein eingerichtetes Kommando vorhanden."
+
+    try:
+        subprocess.Popen(
+            [str(kommando)],
+            # Vom aufrufenden Prozess lösen: Sonst bliebe die neue Fassung am alten
+            # hängen und würde mit ihm beendet.
+            start_new_session=True,
+            # Kein Konsolenfenster unter Windows.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
+        )
+    except OSError as fehler:
+        return f"Die eingerichtete Fassung ließ sich nicht starten: {fehler}"
+    return None

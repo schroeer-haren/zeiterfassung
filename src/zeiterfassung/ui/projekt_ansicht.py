@@ -101,6 +101,10 @@ class ProjektAnsicht(QWidget):
 
     def aktualisieren(self) -> None:
         """Baut die Liste vollständig neu auf."""
+        # Beim Beenden wird die Datenbank geschlossen; danach darf nichts mehr
+        # nachgeladen werden.
+        if not self.kontext.ist_offen:
+            return
         nur_aktive = not self.schalter_inaktive.isChecked()
         projekte = repo_projekte.alle(self.kontext.conn, nur_aktive=nur_aktive)
 

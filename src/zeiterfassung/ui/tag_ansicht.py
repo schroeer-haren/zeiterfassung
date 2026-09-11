@@ -182,6 +182,10 @@ class TagAnsicht(QWidget):
 
     def aktualisieren(self) -> None:
         """Baut Tabelle und Summen vollständig neu auf."""
+        # Beim Beenden wird die Datenbank geschlossen; danach darf nichts mehr
+        # nachgeladen werden.
+        if not self.kontext.ist_offen:
+            return
         self.anzeige_datum.setText(formatiere_datum(self._datum, mit_wochentag=True))
 
         eintraege = repo_eintraege.fuer_tag(self.kontext.conn, self._datum)
