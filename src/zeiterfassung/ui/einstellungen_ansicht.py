@@ -31,7 +31,6 @@ from zeiterfassung.konstanten import (
 from zeiterfassung.services import einstellungen
 from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.kontext import Kontext
-from zeiterfassung.ui.styling import farbe_fuer_saldo, formatiere_saldo
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
 
 
@@ -54,6 +53,7 @@ class EinstellungenAnsicht(QWidget):
         layout.addWidget(self._gruppe_urlaub())
         layout.addWidget(self._gruppe_feiertage())
         layout.addWidget(self._gruppe_betrieb())
+        layout.addWidget(self._gruppe_installation())
         layout.addWidget(self._gruppe_sicherung())
         layout.addWidget(self._gruppe_zuruecksetzen())
         layout.addStretch()
@@ -217,6 +217,182 @@ class EinstellungenAnsicht(QWidget):
         self.kontext.bus.hotkey_status_geaendert.connect(self._zeige_hotkey_status)
 
         return gruppe
+
+    def _gruppe_installation(self) -> QGroupBox:
+        """Die Anwendung als Kommando einrichten oder wieder entfernen.
+
+        Der Knopf trägt immer die Handlung, die ansteht. Ein ausgegrauter
+        Installieren-Knopf würde nur sagen, dass hier nichts zu tun ist — so steht
+        stattdessen die Gegenrichtung da, und man sieht auf einen Blick, woran man
+        ist.
+        """
+        gruppe = QGroupBox("Installation")
+        layout = QVBoxLayout(gruppe)
+
+        self.anzeige_installation = QLabel()
+        self.anzeige_installation.setWordWrap(True)
+        layout.addWidget(self.anzeige_installation)
+
+        zeile = QHBoxLayout()
+        self.knopf_installation = QPushButton()
+        self.knopf_installation.clicked.connect(self._installationsknopf_gedrueckt)
+        zeile.addWidget(self.knopf_installation)
+        zeile.addStretch()
+        layout.addLayout(zeile)
+
+        self._aktualisiere_installation()
+
+        return gruppe
+
+    def _aktualisiere_installation(self) -> None:
+        """Zeigt den Zustand und beschriftet den Knopf mit der nächsten Handlung.
+
+        Gefragt wird das **System** (liegt das Kommando im Suchpfad?), nicht eine
+        gespeicherte Einstellung: Wer das Kommando von Hand entfernt hat, würde
+        sonst dauerhaft etwas Falsches lesen.
+        """
+        from zeiterfassung.services import installation
+
+        eingerichtet = installation.ist_eingerichtet()
+        if eingerichtet:
+            kommando = installation.finde_kommando()
+            self.anzeige_installation.setText(
+                f"Eingerichtet als Kommando <b>{installation.KOMMANDONAME}</b> — "
+                f"die Anwendung lässt sich jederzeit damit starten.<br>"
+                f"<span>{kommando}</span>"
+            )
+            self.knopf_installation.setText("Deinstallieren")
+            self.knopf_installation.setToolTip(
+                "Entfernt das Kommando. Die erfassten Daten bleiben erhalten."
+            )
+        else:
+            laeuft_aus_quellen = installation.laeuft_aus_quellordner()
+            if laeuft_aus_quellen:
+                text = (
+                    "Nicht eingerichtet. Die Anwendung läuft gerade aus dem "
+                    "Quellordner — sie ist damit nicht im Suchpfad, und der "
+                    "automatische Start beim Anmelden hat nichts, was er starten "
+                    "könnte."
+                )
+            else:
+                text = (
+                    "Nicht eingerichtet. Das Kommando ist nicht im Suchpfad zu "
+                    "finden."
+                )
+            self.anzeige_installation.setText(text)
+            self.knopf_installation.setText("Installieren")
+            self.knopf_installation.setToolTip(
+                f"Richtet die Anwendung als Kommando „{installation.KOMMANDONAME}“ ein."
+            )
+        self.anzeige_installation.setTextFormat(Qt.TextFormat.RichText)
+
+    def _installationsknopf_gedrueckt(self) -> None:
+        """Je nach Zustand einrichten oder entfernen."""
+        from zeiterfassung.services import installation
+
+        if installation.ist_eingerichtet():
+            self._deinstalliere()
+        else:
+            self._installiere()
+
+    def _installiere(self) -> None:
+        """Richtet die Anwendung als Kommando ein.
+
+        Der Aufruf dauert einige Sekunden — uv prüft die Abhängigkeiten und legt das
+        Kommando an. Solange bleibt der Knopf gesperrt, damit nicht zwei Läufe
+        gleichzeitig über dieselbe Installation gehen.
+        """
+        from zeiterfassung.services import installation
+
+        self._mit_wartenkennung(
+            "Wird eingerichtet …",
+            lambda: installation.installiere(),
+            erfolg=(
+                f"Eingerichtet. Die Anwendung lässt sich jetzt über das Kommando "
+                f"„{installation.KOMMANDONAME}“ starten."
+            ),
+        )
+
+    def _deinstalliere(self) -> None:
+        """Entfernt das Kommando, nach Rückfrage."""
+        from zeiterfassung.services import installation
+
+        autostart_aktiv = self._autostart_ist_aktiv()
+        zusatz = (
+            "\n\nDer automatische Start beim Anmelden wird ebenfalls entfernt — er "
+            "zeigt auf dieses Kommando und liefe sonst bei jeder Anmeldung ins Leere."
+            if autostart_aktiv
+            else ""
+        )
+        antwort = QMessageBox.question(
+            self,
+            "Deinstallieren",
+            f"Das Kommando „{installation.KOMMANDONAME}“ wird aus dem Suchpfad "
+            "entfernt.\n\n"
+            "Die erfassten Daten bleiben erhalten — Projekte, Zeiten und Sicherungen "
+            "sind davon nicht betroffen." + zusatz + "\n\nFortfahren?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if antwort != QMessageBox.StandardButton.Yes:
+            return
+
+        self._mit_wartenkennung(
+            "Wird entfernt …",
+            lambda: installation.deinstalliere(),
+            erfolg=(
+                "Entfernt. Die erfassten Daten sind unberührt geblieben."
+                + (" Der automatische Start wurde abgeschaltet." if autostart_aktiv else "")
+            ),
+            nachher=self._entferne_autostart_falls_noetig if autostart_aktiv else None,
+        )
+
+    def _mit_wartenkennung(self, text: str, aktion, *, erfolg: str, nachher=None) -> None:
+        """Führt eine länger dauernde Aktion aus und berichtet das Ergebnis.
+
+        Beide Installationseingriffe starten einen Unterprozess, der einige Sekunden
+        braucht. Ohne sichtbare Rückmeldung sähe das Fenster währenddessen aus, als
+        hätte es den Klick verschluckt.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        vorher = self.knopf_installation.text()
+        self.knopf_installation.setEnabled(False)
+        self.anzeige_installation.setText(text)
+        self.anzeige_installation.setTextFormat(Qt.TextFormat.PlainText)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents()
+        try:
+            meldung = aktion()
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.knopf_installation.setEnabled(True)
+
+        if meldung is not None:
+            self.anzeige_installation.setTextFormat(Qt.TextFormat.RichText)
+            self.anzeige_installation.setText(
+                f'<span style="color:#EF4444">{meldung}</span>'
+            )
+            self.knopf_installation.setText(vorher)
+            return
+
+        if nachher is not None:
+            nachher()
+        self._aktualisiere_installation()
+        self.kontext.bus.status_meldung.emit(erfolg, 6000)
+
+    def _autostart_ist_aktiv(self) -> bool:
+        """Ob das System einen Autostart-Eintrag kennt."""
+        try:
+            from zeiterfassung.system.autostart import backend
+
+            return backend().ist_aktiv()
+        except Exception:  # noqa: BLE001 — auf unbekannten Systemen still bleiben
+            return False
+
+    def _entferne_autostart_falls_noetig(self) -> None:
+        """Schaltet den Autostart ab — über den Schalter, damit alles zusammenbleibt."""
+        self.schalter_autostart.setChecked(False)
 
     def _gruppe_sicherung(self) -> QGroupBox:
         """Die laufende Sicherung und der Weg in den Sicherungsdialog."""

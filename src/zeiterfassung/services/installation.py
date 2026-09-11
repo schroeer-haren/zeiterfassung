@@ -109,6 +109,53 @@ def installiere() -> str | None:
     return None
 
 
+def deinstalliere() -> str | None:
+    """Entfernt das eingerichtete Kommando wieder.
+
+    Entfernt wird **nur das Kommando**. Die erfassten Daten bleiben, wo sie sind —
+    sie liegen im Nutzerverzeichnis und haben mit der Installation nichts zu tun.
+    Wer die Anwendung loswerden will, will damit nicht seine Zeiten verlieren.
+
+    Ein etwaiger Autostart-Eintrag wird hier **nicht** angefasst: Er zeigt auf das
+    Kommando, das gerade verschwindet, und muss deshalb mit verschwinden — aber das
+    ist ein Eingriff ins System, den die Oberfläche vorher ansagt. Diese Stelle
+    bleibt auf das beschränkt, was ihr Name sagt.
+
+    Gibt ``None`` zurück, wenn es geklappt hat — sonst eine deutsche Meldung mit der
+    Ursache.
+    """
+    if not ist_eingerichtet():
+        return "Die Anwendung ist nicht eingerichtet — es gibt nichts zu entfernen."
+
+    try:
+        ergebnis = subprocess.run(
+            ["uv", "tool", "uninstall", KOMMANDONAME],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except FileNotFoundError:
+        return (
+            "Das Werkzeug „uv“ wurde nicht gefunden. Ohne es lässt sich die "
+            "Anwendung nicht entfernen."
+        )
+    except subprocess.TimeoutExpired:
+        return "Das Entfernen hat zu lange gedauert und wurde abgebrochen."
+
+    if ergebnis.returncode != 0:
+        meldung = (ergebnis.stderr or ergebnis.stdout or "").strip()
+        return meldung or "Das Entfernen ist fehlgeschlagen."
+
+    # Nachsehen statt glauben: Meldet uv Erfolg, ohne dass das Kommando verschwindet,
+    # stünde die Einstellungsseite danach im falschen Zustand.
+    if finde_kommando() is not None:
+        return (
+            "uv meldet Erfolg, aber das Kommando ist noch vorhanden. Bitte nachsehen "
+            "unter: " + str(kommandopfade()[0].parent)
+        )
+    return None
+
+
 def starte_eingerichtete() -> str | None:
     """Startet die eingerichtete Fassung als eigenständigen Prozess.
 

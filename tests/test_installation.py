@@ -8,7 +8,6 @@ und dass der Aufruf an der richtigen Stelle landet.
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -135,6 +134,223 @@ class TestEinrichten:
 
         assert aufgerufen["befehl"][:3] == ["uv", "tool", "install"]
         assert str(tmp_path) in aufgerufen["befehl"]
+
+
+class TestEntfernen:
+    """Das Entfernen der Installation.
+
+    Wie beim Einrichten gilt: Diese Tests dürfen nichts am System verändern. Sie
+    prüfen, dass der richtige Aufruf an der richtigen Stelle landet und dass dabei
+    nichts angefasst wird, was nicht angefasst werden darf — die erfassten Daten.
+    """
+
+    @pytest.fixture
+    def eingerichtet(self, tmp_path, monkeypatch):
+        """Eine vorgetäuschte Installation samt passendem ``uv``-Aufruf.
+
+        Das vorgetäuschte ``uv`` entfernt das Kommando wirklich — sonst schlüge die
+        Nachprüfung am Ende an, und die Tests prüften einen Zustand, den es so nicht
+        gibt.
+        """
+        kommando = tmp_path / "zeiterfassung"
+        kommando.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (kommando,))
+
+        aufgerufen: list[list[str]] = []
+
+        class Ergebnis:
+            returncode = 0
+            stdout = "Uninstalled 1 executable"
+            stderr = ""
+
+        def merke(befehl, **_kwargs):
+            aufgerufen.append(list(befehl))
+            if kommando.exists():
+                kommando.unlink()
+            return Ergebnis()
+
+        monkeypatch.setattr(installation, "subprocess", _mit_run(merke))
+        return kommando, aufgerufen
+
+    def test_ohne_installation_gibt_es_eine_meldung(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (tmp_path / "weg",))
+        meldung = installation.deinstalliere()
+        assert meldung is not None
+        assert "eingerichtet" in meldung
+
+    def test_ohne_installation_wird_uv_nicht_gerufen(self, tmp_path, monkeypatch):
+        gerufen = []
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (tmp_path / "weg",))
+        monkeypatch.setattr(
+            installation, "subprocess", _mit_run(lambda *a, **k: gerufen.append(a))
+        )
+
+        installation.deinstalliere()
+        assert gerufen == [], "uv wurde ohne Anlass aufgerufen"
+
+    def test_uv_wird_mit_dem_kommandonamen_aufgerufen(self, eingerichtet):
+        _, aufgerufen = eingerichtet
+        installation.deinstalliere()
+        assert aufgerufen == [["uv", "tool", "uninstall", installation.KOMMANDONAME]]
+
+    def test_erfolg_gibt_keine_meldung(self, eingerichtet):
+        assert installation.deinstalliere() is None
+
+    def test_fehlschlag_wird_weitergereicht(self, tmp_path, monkeypatch):
+        kommando = tmp_path / "zeiterfassung"
+        kommando.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (kommando,))
+
+        class Ergebnis:
+            returncode = 1
+            stdout = ""
+            stderr = "Kein Werkzeug mit diesem Namen"
+
+        monkeypatch.setattr(installation, "subprocess", _mit_run(lambda *a, **k: Ergebnis()))
+
+        meldung = installation.deinstalliere()
+        assert meldung == "Kein Werkzeug mit diesem Namen"
+
+    def test_fehlendes_uv_wird_erkannt(self, tmp_path, monkeypatch):
+        kommando = tmp_path / "zeiterfassung"
+        kommando.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (kommando,))
+
+        def ohne_uv(*_args, **_kwargs):
+            raise FileNotFoundError("uv")
+
+        monkeypatch.setattr(installation, "subprocess", _mit_run(ohne_uv))
+
+        meldung = installation.deinstalliere()
+        assert meldung is not None
+        assert "uv" in meldung
+
+    def test_zeitueberschreitung_wird_gemeldet(self, tmp_path, monkeypatch):
+        kommando = tmp_path / "zeiterfassung"
+        kommando.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (kommando,))
+
+        def zu_langsam(*_args, **_kwargs):
+            raise subprocess.TimeoutExpired("uv", 300)
+
+        monkeypatch.setattr(installation, "subprocess", _mit_run(zu_langsam))
+
+        meldung = installation.deinstalliere()
+        assert meldung is not None
+        assert "zu lange" in meldung
+
+    def test_das_kommando_ist_danach_wirklich_weg(self, eingerichtet):
+        kommando, _ = eingerichtet
+        assert installation.deinstalliere() is None
+        assert not kommando.exists()
+
+    def test_uv_meldet_erfolg_aber_das_kommando_bleibt(self, tmp_path, monkeypatch):
+        """Nachgesehen wird trotzdem.
+
+        Entfernt ``uv`` nichts, obwohl es Erfolg meldet, wäre die Einstellungsseite
+        danach im falschen Zustand: Der Knopf böte wieder „Installieren" an, obwohl
+        das Kommando noch da ist.
+        """
+        kommando = tmp_path / "zeiterfassung"
+        kommando.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (kommando,))
+
+        class Ergebnis:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        monkeypatch.setattr(installation, "subprocess", _mit_run(lambda *a, **k: Ergebnis()))
+
+        meldung = installation.deinstalliere()
+        assert meldung is not None
+        assert "noch vorhanden" in meldung
+
+
+class TestDatenBleibenErhalten:
+    """Die Installation ist nur das Kommando — die Daten sind etwas anderes.
+
+    Wer die Anwendung entfernt, will sie loswerden, nicht seine erfassten Zeiten.
+    Ein Deinstallationslauf, der den Datenordner mitnimmt, wäre ein Datenverlust,
+    der sich nicht rückgängig machen lässt.
+
+    Wichtig für diese Tests: Das vorgetäuschte ``uv`` muss das Kommando **wirklich**
+    entfernen. Sonst greift am Ende die Nachprüfung, die Funktion kehrt vorzeitig
+    zurück, und der Test bestünde, ohne die zu prüfende Stelle je erreicht zu haben.
+    """
+
+    @pytest.fixture
+    def lauf(self, tmp_path, monkeypatch):
+        """Ein vollständiger Deinstallationslauf, der das Ende wirklich erreicht."""
+        from zeiterfassung import pfade
+
+        # Eigener Unterordner: „Zeiterfassung“ und „zeiterfassung“ wären auf macOS
+        # dieselbe Datei, und der Test prüfte dann nichts.
+        datenordner = tmp_path / "daten" / "Zeiterfassung"
+        datenordner.mkdir(parents=True)
+        (datenordner / "zeiterfassung.db").write_text("Inhalt", encoding="utf-8")
+        (datenordner / "backups").mkdir()
+        monkeypatch.setattr(pfade, "datenverzeichnis", lambda: datenordner)
+
+        kommando = tmp_path / "zeiterfassung"
+        kommando.write_text("#!/bin/sh\n", encoding="utf-8")
+        monkeypatch.setattr(installation, "kommandopfade", lambda: (kommando,))
+
+        erreicht: list[bool] = []
+
+        class Ergebnis:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        def entferne(*_args, **_kwargs):
+            kommando.unlink()
+            erreicht.append(True)
+            return Ergebnis()
+
+        monkeypatch.setattr(installation, "subprocess", _mit_run(entferne))
+        return datenordner, erreicht
+
+    def test_der_lauf_kommt_am_ende_an(self, lauf):
+        """Die Vorbedingung der beiden folgenden Tests."""
+        _, erreicht = lauf
+        assert installation.deinstalliere() is None
+        assert erreicht == [True], "uv wurde nicht aufgerufen — der Test prüfte nichts"
+
+    def test_der_datenordner_wird_nicht_angefasst(self, lauf):
+        datenordner, _ = lauf
+        assert installation.deinstalliere() is None
+
+        assert (datenordner / "zeiterfassung.db").exists()
+        assert (datenordner / "zeiterfassung.db").read_text(encoding="utf-8") == "Inhalt"
+        assert (datenordner / "backups").is_dir()
+
+    def test_der_quellordner_bleibt_stehen(self, lauf):
+        """Entfernt wird das Kommando, nicht der Quelltext."""
+        quelle = installation.quellordner()
+        assert quelle is not None
+
+        assert installation.deinstalliere() is None
+
+        assert quelle.is_dir()
+        assert (quelle / "pyproject.toml").is_file()
+
+
+def _mit_run(run) -> object:
+    """Ein Ersatz für das ``subprocess``-Modul mit ausgetauschtem ``run``.
+
+    ``subprocess`` auch für ``TimeoutExpired`` zu brauchen: Ein einfaches
+    ``monkeypatch.setattr(installation.subprocess, "run", ...)`` würde die echte
+    Bibliothek verändern und alle anderen Tests mitnehmen.
+    """
+    import types
+
+    ersatz = types.ModuleType("subprocess")
+    ersatz.run = run
+    ersatz.Popen = subprocess.Popen
+    ersatz.TimeoutExpired = subprocess.TimeoutExpired
+    ersatz.CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return ersatz
 
 
 class TestStarten:

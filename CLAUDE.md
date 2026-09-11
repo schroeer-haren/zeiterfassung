@@ -126,6 +126,14 @@ erhalten** — sie sind die einzige Rückversicherung, wenn jemand den Schritt b
 Jede Änderung dort muss diesen Punkt erhalten; `tests/test_einstellungen_dialoge.py`
 hält ihn fest.
 
+**Deinstallieren entfernt nur das Kommando, niemals Daten**
+(`services/installation.deinstalliere`). Der Autostart-Eintrag zeigt auf das Kommando
+und muss deshalb mit verschwinden — aber das macht die **Oberfläche**, nicht der
+Dienst: Ein Eingriff ins System gehört hinter eine Ansage. Ein Test hält fest, dass
+der Datenordner unangetastet bleibt; er taugt nur, wenn das vorgetäuschte `uv` das
+Kommando auch wirklich entfernt, sonst kehrt die Funktion vorher zurück und der Test
+besteht, ohne etwas geprüft zu haben.
+
 **Der Hotkey-Listener läuft in einem eigenen Thread.** Von dort niemals direkt eine
 Qt-Methode aufrufen — immer `QMetaObject.invokeMethod(..., Qt.ConnectionType.QueuedConnection)`
 mit einem parameterlosen Slot.

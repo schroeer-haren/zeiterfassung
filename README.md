@@ -149,9 +149,14 @@ Stand und legt vorher eine Sicherung an. Ein händisches Eingreifen ist nicht n�
 
 ## Deinstallieren
 
+Am einfachsten über die Oberfläche: *Einstellungen → Installation*. Der Knopf trägt
+immer die Handlung, die ansteht — ist die Anwendung eingerichtet, steht dort
+**Deinstallieren**, sonst **Installieren**. Nachgefragt wird vorher, und die
+Rückfrage sagt, was mit den Daten geschieht.
+
+Auf der Konsole geht es genauso:
+
 ```bash
-# Automatischen Start zuerst abschalten (Häkchen in den Einstellungen entfernen),
-# dann:
 uv tool uninstall zeiterfassung
 ```
 
@@ -159,6 +164,12 @@ Damit sind die Kommandos entfernt. Die **Daten bleiben liegen** — das ist Absi
 denn niemand möchte beim Ausprobieren seine erfassten Zeiten verlieren. Wer auch die
 Daten loswerden will, löscht den Datenordner (siehe unten) samt dem Unterordner
 `backups/`.
+
+Ist ein automatischer Start eingerichtet, wird er beim Deinstallieren aus der
+Oberfläche mit abgeschaltet — der Eintrag zeigt auf genau dieses Kommando und liefe
+sonst bei jeder Anmeldung ins Leere. Auf der Konsole muss man sich selbst darum
+kümmern (Häkchen in den Einstellungen entfernen), **bevor** man `uv tool uninstall`
+aufruft.
 
 ## Funktionen
 

@@ -8,7 +8,6 @@ tippt.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -17,12 +16,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from zeiterfassung.konstanten import APP_NAME
 from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.einstellungen import STANDARD_HOTKEY
 from zeiterfassung.services.kontext import Kontext
