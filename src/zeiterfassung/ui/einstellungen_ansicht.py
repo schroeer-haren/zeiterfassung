@@ -435,8 +435,11 @@ class EinstellungenAnsicht(QWidget):
         """Die gefährlichste Stelle der Anwendung.
 
         Sie ist deutlich abgesetzt — eigener Rahmen, rote Schrift — damit sie nicht
-        beiläufig angeklickt wird. Die eigentliche Absicherung übernimmt dann der
-        Dialog: Er zeigt, was verloren geht, und verlangt ein Bestätigungswort.
+        beiläufig angeklickt wird. Die Absicherung übernimmt dann der Dialog: Er zeigt,
+        was verloren geht, und verlangt ein Häkchen.
+
+        Der Dialog bekommt deshalb **keinen** zweiten farbigen Rahmen: Zwei
+        Umrandungen übereinander sehen nicht nach Warnung aus, sondern nach Versehen.
         """
         gruppe = QGroupBox("Alle Daten zurücksetzen")
         gruppe.setStyleSheet(

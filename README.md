@@ -281,8 +281,11 @@ Danach startet die Anwendung neu.
 *Einstellungen → Alle Daten zurücksetzen* — die gefährlichste Stelle der Anwendung,
 abgesetzt durch roten Rahmen. Der Dialog zeigt zuerst, **was** verloren geht
 (Projekte, Zeiteinträge, Abwesenheiten, Urlaubskonten, Einstellungen), und verlangt
-dann das eingetippte Wort `LÖSCHEN` plus ein Häkchen. Erst dann wird der Löschknopf
-bedienbar.
+dann ein Häkchen. Erst dann wird der Löschknopf bedienbar.
+
+Die Absicherung liegt damit im Lesen, nicht im Tippen: Ein Wort abzuschreiben hält
+niemanden auf, der es ernst meint — nur den, der es eilig hat. Was schützt, ist der
+Satz über den Zahlen und der Hinweis auf die Sicherungen.
 
 **Die Sicherungen bleiben dabei erhalten.** Sie liegen als Dateien neben der Datenbank
 und werden nicht angefasst — falls der Schritt bereut wird, lässt sich der letzte

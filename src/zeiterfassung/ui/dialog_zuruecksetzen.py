@@ -1,9 +1,12 @@
 """Der Dialog zum Zurücksetzen aller Daten.
 
-Er ist bewusst umständlich: Wer hier klickt, verliert die Arbeit von Monaten. Eine
-Rückfrage „Wirklich?" wäre zu wenig — sie wird weggeklickt. Deshalb zeigt der Dialog
-zuerst, **was** verloren geht, und verlangt dann ein Wort, das man nicht aus Versehen
-tippt.
+Wer hier klickt, verliert die Arbeit von Monaten. Eine Rückfrage „Wirklich?" wäre zu
+wenig — sie wird weggeklickt. Deshalb zeigt der Dialog zuerst, **was** verloren geht,
+und verlangt dann ein Häkchen.
+
+Die Absicherung liegt damit im Lesen, nicht im Tippen: Ein Wort abzuschreiben hält
+niemanden auf, der es ernst meint — nur den, der es eilig hat. Was wirklich schützt,
+ist der Satz über den Zahlen und der Hinweis, dass die Sicherungen erhalten bleiben.
 """
 
 from __future__ import annotations
@@ -15,7 +18,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -24,10 +26,6 @@ from zeiterfassung.services.backup import liste_sicherungen
 from zeiterfassung.services.einstellungen import STANDARD_HOTKEY
 from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.services.zuruecksetzen import Datenbestand, datenbestand, loesche_alle_daten
-
-#: Dieses Wort muss eingetippt werden. Bewusst ein Wort und kein „Ja" — es soll
-#: nicht beiläufig entstehen.
-BESTAETIGUNGSWORT = "LÖSCHEN"
 
 
 def _zeile(beschriftung: str, wert: str, *, warnen: bool = False) -> QWidget:
@@ -89,7 +87,7 @@ class ZuruecksetzenDialog(QDialog):
         self.knopf_loeschen = knoepfe.addButton(
             "Endgültig löschen", QDialogButtonBox.ButtonRole.DestructiveRole
         )
-        # Der Löschknopf ist erst bedienbar, wenn das Wort eingetippt ist.
+        # Der Löschknopf ist erst bedienbar, wenn das Häkchen gesetzt ist.
         self.knopf_loeschen.setEnabled(False)
 
         knoepfe.rejected.connect(self.reject)
@@ -134,50 +132,41 @@ class ZuruecksetzenDialog(QDialog):
 
         return rahmen
 
-    def _sicherungshinweis(self) -> QFrame:
+    def _sicherungshinweis(self) -> QLabel:
         """Weist darauf hin, dass die Sicherungen erhalten bleiben.
 
         Das ist der wichtigste Satz des Dialogs: Er nimmt die Angst vor dem Klick —
         und er stimmt, weil die Sicherungen als Dateien daneben liegen.
+
+        Bewusst ohne eigenen Rahmen: Der Dialog öffnet sich bereits aus der rot
+        umrandeten Gefahrenzone, und zwei farbige Umrandungen übereinander sehen
+        nicht nach Warnung aus, sondern nach Versehen. Die Betonung trägt hier der
+        Text.
         """
         vorhandene = liste_sicherungen()
-        rahmen = QFrame(self)
-        rahmen.setFrameShape(QFrame.Shape.StyledPanel)
-        layout = QVBoxLayout(rahmen)
 
         if vorhandene:
             text = (
-                f"<b>Ihre {len(vorhandene)} Sicherungen bleiben erhalten.</b><br>"
-                "Falls Sie diesen Schritt bereuen, lässt sich der letzte Stand unter "
+                f"<b>Ihre {len(vorhandene)} Sicherungen bleiben erhalten.</b> Falls Sie "
+                "diesen Schritt bereuen, lässt sich der letzte Stand unter "
                 "„Datensicherung“ wieder einspielen."
             )
-            rahmen.setStyleSheet("QFrame { border: 1px solid #10B981; border-radius: 6px; }")
         else:
             text = (
-                "<b>Es gibt noch keine Sicherung.</b><br>"
-                "Brechen Sie hier ab und legen Sie zuerst unter „Datensicherung“ eine "
-                "an — dann lässt sich dieser Schritt rückgängig machen."
+                "<b>Es gibt noch keine Sicherung.</b> Brechen Sie hier ab und legen Sie "
+                "zuerst unter „Datensicherung“ eine an — dann lässt sich dieser Schritt "
+                "rückgängig machen."
             )
-            rahmen.setStyleSheet("QFrame { border: 1px solid #F59E0B; border-radius: 6px; }")
 
-        label = QLabel(text)
-        label.setWordWrap(True)
-        layout.addWidget(label)
-        return rahmen
+        self.anzeige_sicherung = QLabel(text)
+        self.anzeige_sicherung.setWordWrap(True)
+        return self.anzeige_sicherung
 
     def _bestaetigung(self) -> QWidget:
         behaelter = QWidget(self)
         layout = QVBoxLayout(behaelter)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-
-        aufforderung = QLabel(f"Zum Bestätigen <b>{BESTAETIGUNGSWORT}</b> eingeben:")
-        layout.addWidget(aufforderung)
-
-        self.feld_bestaetigung = QLineEdit()
-        self.feld_bestaetigung.setPlaceholderText(BESTAETIGUNGSWORT)
-        self.feld_bestaetigung.textChanged.connect(self._pruefe_eingabe)
-        layout.addWidget(self.feld_bestaetigung)
 
         self.schalter_sicherung = QCheckBox(
             "Ich habe verstanden, dass die erfassten Daten danach weg sind"
@@ -190,10 +179,8 @@ class ZuruecksetzenDialog(QDialog):
     # -- Ablauf ---------------------------------------------------------------
 
     def _pruefe_eingabe(self) -> None:
-        """Gibt den Löschknopf erst frei, wenn Wort und Häkchen stimmen."""
-        wort_stimmt = self.feld_bestaetigung.text().strip() == BESTAETIGUNGSWORT
-        haekchen = self.schalter_sicherung.isChecked()
-        self.knopf_loeschen.setEnabled(wort_stimmt and haekchen)
+        """Gibt den Löschknopf erst frei, wenn das Häkchen gesetzt ist."""
+        self.knopf_loeschen.setEnabled(self.schalter_sicherung.isChecked())
 
     def _loesche(self) -> None:
         self._geloescht = loesche_alle_daten(self.kontext.conn)

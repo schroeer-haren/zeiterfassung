@@ -109,22 +109,55 @@ class TestGefahrenzone:
 
         assert len(repo_projekte.alle(ansicht.kontext.conn)) == 1
 
-    def test_das_bestaetigungswort_gibt_den_knopf_frei(self, ansicht):
-        """Ohne Wort bleibt der Löschknopf gesperrt — das ist die ganze Absicherung."""
-        from zeiterfassung.ui.dialog_zuruecksetzen import (
-            BESTAETIGUNGSWORT,
-            ZuruecksetzenDialog,
-        )
+    def test_nur_das_haekchen_gibt_den_knopf_frei(self, ansicht):
+        """Ein Häkchen genügt. Der Löschknopf bleibt bis dahin gesperrt."""
+        from zeiterfassung.ui.dialog_zuruecksetzen import ZuruecksetzenDialog
 
         dialog = ZuruecksetzenDialog(ansicht.kontext, eltern=ansicht)
         try:
             assert dialog.knopf_loeschen.isEnabled() is False
 
-            dialog.feld_bestaetigung.setText(BESTAETIGUNGSWORT)
-            assert dialog.knopf_loeschen.isEnabled() is False, "das Häkchen fehlt noch"
-
             dialog.schalter_sicherung.setChecked(True)
             assert dialog.knopf_loeschen.isEnabled() is True
+
+            # Und wieder abgewählt sperrt er erneut.
+            dialog.schalter_sicherung.setChecked(False)
+            assert dialog.knopf_loeschen.isEnabled() is False
+        finally:
+            dialog.deleteLater()
+
+    def test_es_gibt_kein_eingabefeld_mehr(self, ansicht):
+        """Das eingetippte Wort ist weg — die Bestätigung ist das Häkchen."""
+        from PySide6.QtWidgets import QLineEdit
+
+        from zeiterfassung.ui.dialog_zuruecksetzen import ZuruecksetzenDialog
+
+        dialog = ZuruecksetzenDialog(ansicht.kontext, eltern=ansicht)
+        try:
+            assert dialog.findChildren(QLineEdit) == []
+        finally:
+            dialog.deleteLater()
+
+    def test_der_dialog_hat_nur_einen_farbigen_rahmen(self, ansicht):
+        """Der Dialog öffnet sich bereits aus der rot umrandeten Gefahrenzone.
+
+        Ein zweiter farbiger Rahmen darin ergäbe zwei konkurrierende Umrandungen —
+        das sieht nicht nach Warnung aus, sondern nach Versehen. Der Hinweis auf die
+        Sicherungen bleibt deshalb ein schlichter Text.
+        """
+        from PySide6.QtWidgets import QFrame, QLabel
+
+        from zeiterfassung.ui.dialog_zuruecksetzen import ZuruecksetzenDialog
+
+        dialog = ZuruecksetzenDialog(ansicht.kontext, eltern=ansicht)
+        try:
+            assert isinstance(dialog.anzeige_sicherung, QLabel)
+
+            for rahmen in dialog.findChildren(QFrame):
+                stil = rahmen.styleSheet()
+                assert "solid" not in stil, (
+                    f"Ein Rahmen im Dialog trägt eine eigene Randfarbe: {stil}"
+                )
         finally:
             dialog.deleteLater()
 
@@ -136,13 +169,11 @@ class TestGefahrenzone:
 
         from zeiterfassung.db import repo_eintraege, repo_projekte
         from zeiterfassung.ui import dialog_zuruecksetzen as modul
-        from zeiterfassung.ui.dialog_zuruecksetzen import BESTAETIGUNGSWORT
 
         freigegeben = {}
 
         def statt_exec(dialog):
-            # Wie ein Mensch: Wort tippen, Häkchen setzen, löschen.
-            dialog.feld_bestaetigung.setText(BESTAETIGUNGSWORT)
+            # Wie ein Mensch: Häkchen setzen, löschen.
             dialog.schalter_sicherung.setChecked(True)
             freigegeben["wert"] = dialog.knopf_loeschen.isEnabled()
             dialog.knopf_loeschen.click()
@@ -167,7 +198,6 @@ class TestGefahrenzone:
 
         from zeiterfassung.services import einstellungen
         from zeiterfassung.ui import dialog_zuruecksetzen as modul
-        from zeiterfassung.ui.dialog_zuruecksetzen import BESTAETIGUNGSWORT
 
         einstellungen.speichere_globalen_hotkey(ansicht.kontext.conn, "<Control><Alt>T")
 
@@ -175,7 +205,6 @@ class TestGefahrenzone:
         ansicht.kontext.bus.globaler_hotkey_geaendert.connect(gemeldet.append)
 
         def statt_exec(dialog):
-            dialog.feld_bestaetigung.setText(BESTAETIGUNGSWORT)
             dialog.schalter_sicherung.setChecked(True)
             dialog.knopf_loeschen.click()
             return QDialog.DialogCode.Accepted
@@ -197,7 +226,6 @@ class TestGefahrenzone:
         from zeiterfassung.db import repo_projekte
         from zeiterfassung.services.backup import erstelle_sicherung, liste_sicherungen
         from zeiterfassung.ui import dialog_zuruecksetzen as modul
-        from zeiterfassung.ui.dialog_zuruecksetzen import BESTAETIGUNGSWORT
 
         ordner = tmp_path / "sicherungen"
         erstelle_sicherung(conn=ansicht.kontext.conn, ziel_ordner=ordner)
@@ -205,7 +233,6 @@ class TestGefahrenzone:
         assert len(vorher) == 1
 
         def statt_exec(dialog):
-            dialog.feld_bestaetigung.setText(BESTAETIGUNGSWORT)
             dialog.schalter_sicherung.setChecked(True)
             dialog.knopf_loeschen.click()
             return QDialog.DialogCode.Accepted
