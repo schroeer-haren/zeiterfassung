@@ -153,11 +153,21 @@ class TestStatus:
         dienst = HotkeyDienst(AppSignale())
         assert dienst.status.grund in {
             "ok",
-            "keine_berechtigung",
+            "kein_kuerzel",
             "wayland",
             "ungueltig",
             "fehler",
         }
+
+    def test_kein_kuerzel_ist_ein_eigener_grund(self):
+        """„Nicht belegt" ist kein Erfolg — und darf nicht als solcher erscheinen.
+
+        Die Einstellungsseite färbt „ok" grün. Stünde dort „Kein globales
+        Tastenkürzel belegt" in Grün, sähe alles in Ordnung aus, während in
+        Wahrheit nichts auslöst.
+        """
+        dienst = HotkeyDienst(AppSignale())
+        assert dienst.setze("").grund != "ok"
 
 
 class TestHotkeyDienstOhneListener:
@@ -173,13 +183,13 @@ class TestHotkeyDienstOhneListener:
 
     def test_beginnt_inaktiv(self, dienst):
         assert dienst.status.aktiv is False
-        assert dienst.status.grund == "ok"
+        assert dienst.status.grund == "kein_kuerzel"
 
     def test_leere_belegung_schaltet_ab(self, dienst):
         status = dienst.setze("")
 
         assert status.aktiv is False
-        assert status.grund == "ok"
+        assert status.grund == "kein_kuerzel"
         assert status.meldung
         assert dienst.status == status
 
@@ -206,7 +216,9 @@ class TestHotkeyDienstOhneListener:
 
         status = dienst.setze("")
 
-        assert status.grund == "ok"
+        assert status.grund == "kein_kuerzel", (
+            "der Wayland-Grund bleibt stehen, obwohl kein Kürzel mehr belegt ist"
+        )
 
     def test_beenden_ist_ohne_listener_harmlos(self, dienst):
         dienst.beenden()
@@ -309,4 +321,25 @@ class TestProtokoll:
         assert status.aktiv is True
         assert any("Ctrl+Alt+T" in satz.message for satz in caplog.records), (
             "das gesetzte Kürzel steht nicht im Protokoll"
+        )
+
+
+class TestAusloesung:
+    """Jedes Auslösen wird protokolliert — nicht nur das Setzen.
+
+    Beim gemeldeten Fehler „das Kürzel löst nicht aus" gibt es zwei sehr
+    verschiedene Ursachen: Es ist gar keines gesetzt, oder es ist eines gesetzt
+    und kommt nicht an. Aus dem Protokoll war das nicht zu unterscheiden, und
+    damit war jede weitere Suche ein Raten.
+    """
+
+    def test_ausloesen_wird_protokolliert(self, caplog):
+        dienst = HotkeyDienst(AppSignale())
+        dienst._backend = object()  # nur die Herkunft der Meldung
+
+        with caplog.at_level("INFO"):
+            dienst._aus_dem_listener()
+
+        assert any("ausgelöst" in satz.message.lower() for satz in caplog.records), (
+            "das Auslösen steht nicht im Protokoll"
         )

@@ -85,6 +85,10 @@ _LOG = logging.getLogger(__name__)
 #: Gründe, warum ein Kürzel nicht arbeitet — die Oberfläche entscheidet danach,
 #: ob sie nur eine Zeile anzeigt oder eine Anleitung.
 GRUND_OK = "ok"
+#: Es ist gar keines belegt. Bewusst ein eigener Grund: Die Einstellungsseite
+#: färbt ``ok`` grün, und „Kein Tastenkürzel belegt" in Grün sähe aus, als wäre
+#: alles in Ordnung — während in Wahrheit nichts auslöst.
+GRUND_KEIN_KUERZEL = "kein_kuerzel"
 GRUND_WAYLAND = "wayland"
 GRUND_UNGUELTIG = "ungueltig"
 GRUND_FEHLER = "fehler"
@@ -167,7 +171,7 @@ class HotkeyStatus:
     aktiv: bool
     #: Deutscher Text für die Einstellungsseite.
     meldung: str
-    #: ``"ok"``, ``"keine_berechtigung"``, ``"wayland"``, ``"ungueltig"`` oder
+    #: ``"ok"``, ``"kein_kuerzel"``, ``"wayland"``, ``"ungueltig"`` oder
     #: ``"fehler"`` — danach richtet sich, was die Seite zusätzlich erklärt.
     grund: str
 
@@ -300,7 +304,7 @@ class HotkeyDienst(QObject):
         self._status = HotkeyStatus(
             aktiv=False,
             meldung="Noch kein globales Tastenkürzel gesetzt.",
-            grund=GRUND_OK,
+            grund=GRUND_KEIN_KUERZEL,
         )
 
     @property
@@ -322,7 +326,7 @@ class HotkeyDienst(QObject):
             self._status = HotkeyStatus(
                 aktiv=False,
                 meldung="Kein globales Tastenkürzel belegt.",
-                grund=GRUND_OK,
+                grund=GRUND_KEIN_KUERZEL,
             )
             return self._status
 
@@ -393,12 +397,21 @@ class HotkeyDienst(QObject):
     # -- Innereien ------------------------------------------------------------
 
     def _aus_dem_listener(self) -> None:
-        """Läuft im Thread von pynput — hier darf **nur** die Warteschlange ran.
+        """Läuft im Thread des Beobachters — hier darf **nur** die Warteschlange ran.
 
         Kein Signal, kein Widget, kein direkter Methodenaufruf auf einem
         Qt-Objekt: Alles davon wäre ein Zugriff aus dem falschen Thread. Der
         parameterlose Aufruf wird abgelegt und im GUI-Thread ausgeführt.
+
+        Die Protokollzeile ist der einzige Weg, von außen zu sehen, dass das
+        Kürzel überhaupt auslöst. Ohne sie lässt sich bei einer Meldung wie „das
+        Kürzel tut nichts" nicht unterscheiden, ob keines gesetzt ist, eines
+        gesetzt ist und nicht ankommt, oder es ankommt und nichts bewirkt.
         """
+        _LOG.info(
+            "Globales Tastenkürzel ausgelöst (%s)",
+            type(self._backend).__name__ if self._backend is not None else "unbekannt",
+        )
         QMetaObject.invokeMethod(
             self._bruecke, "ausgeloest", Qt.ConnectionType.QueuedConnection
         )

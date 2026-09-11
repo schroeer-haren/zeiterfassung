@@ -487,3 +487,84 @@ def modul_knopf():
     from PySide6.QtWidgets import QPushButton
 
     return QPushButton
+
+
+class TestHotkeyUebernehmen:
+    """Ein leeres Kürzel ist kein Versehen, das man stillschweigend hinnehmen darf.
+
+    Gemeldet war: „das globale Tastenkürzel funktioniert nicht." Im Bestand stand
+    danach gar keines mehr — das Feld war leer, und „Übernehmen" hatte die Leere
+    gespeichert. Von außen ist das nicht zu unterscheiden von „geht nicht": In
+    beiden Fällen löst nichts aus.
+    """
+
+    def _setze(self, kontext, sequenz: str) -> None:
+        from zeiterfassung.services import einstellungen
+
+        einstellungen.speichere_globalen_hotkey(kontext.conn, sequenz)
+
+    def _gespeichert(self, kontext) -> str:
+        from zeiterfassung.services import einstellungen
+
+        return einstellungen.lade_globalen_hotkey(kontext.conn)
+
+    def test_ein_leeres_feld_fragt_nach(self, gefuellt, ansicht, monkeypatch):
+        """Abgelehnt heißt: Das bisherige Kürzel bleibt, wo es war."""
+        from PySide6.QtGui import QKeySequence
+
+        self._setze(gefuellt, "Ctrl+Alt+T")
+        ansicht.feld_hotkey.setKeySequence(QKeySequence())
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No
+        )
+
+        ansicht._uebernehme_hotkey()
+
+        assert self._gespeichert(gefuellt) == "Ctrl+Alt+T", (
+            "das Kürzel wurde entfernt, obwohl die Rückfrage verneint wurde"
+        )
+
+    def test_bestaetigt_wird_es_entfernt(self, gefuellt, ansicht, monkeypatch):
+        """Wer die Rückfrage bejaht, will das Kürzel loswerden."""
+        from PySide6.QtGui import QKeySequence
+
+        self._setze(gefuellt, "Ctrl+Alt+T")
+        ansicht.feld_hotkey.setKeySequence(QKeySequence())
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+        )
+
+        ansicht._uebernehme_hotkey()
+
+        assert self._gespeichert(gefuellt) == ""
+
+    def test_ein_gefuelltes_feld_fragt_nicht(self, gefuellt, ansicht, monkeypatch):
+        """Die Rückfrage gilt nur der Leere — sonst wäre sie nur im Weg."""
+        from PySide6.QtGui import QKeySequence
+
+        gefragt: list[str] = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "question",
+            lambda *a, **k: gefragt.append("ja") or QMessageBox.StandardButton.Yes,
+        )
+
+        ansicht.feld_hotkey.setKeySequence(QKeySequence("Ctrl+Alt+X"))
+        ansicht._uebernehme_hotkey()
+
+        assert gefragt == [], "es wurde nachgefragt, obwohl das Feld gefüllt war"
+        assert self._gespeichert(gefuellt) == "Ctrl+Alt+X"
+
+    def test_kein_kuerzel_erscheint_nicht_in_gruen(self, ansicht):
+        """Grün heißt „alles in Ordnung". Ein fehlendes Kürzel ist das nicht.
+
+        Wer „Kein globales Tastenkürzel belegt" in Grün liest, hält es für eine
+        Bestätigung — und sucht den Fehler anschließend überall sonst.
+        """
+        from zeiterfassung.system.hotkey import GRUND_KEIN_KUERZEL
+
+        ansicht._zeige_hotkey_status(GRUND_KEIN_KUERZEL, "Kein globales Tastenkürzel belegt.")
+
+        text = ansicht.anzeige_hotkey.text()
+        assert "Kein globales Tastenkürzel belegt." in text
+        assert "#10B981" not in text, "das fehlende Kürzel wird grün dargestellt"

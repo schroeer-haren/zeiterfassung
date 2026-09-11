@@ -490,17 +490,43 @@ class EinstellungenAnsicht(QWidget):
         Bewusst ohne Speichern-Schaltfläche: Nur so lässt sich ausprobieren, ob die
         Kombination auf diesem System überhaupt greift — und die Rückmeldung kommt
         unmittelbar.
+
+        **Ein leeres Feld fragt nach.** Das Feld hat einen Knopf zum Leeren, und
+        ein Klick darauf nimmt das Kürzel weg. Von außen sieht das aus wie „das
+        Kürzel funktioniert nicht": In beiden Fällen löst nichts aus, und im
+        Bestand steht danach kein Kürzel mehr. Die Rückfrage macht aus dem
+        versehentlichen Löschen eine Entscheidung.
         """
         sequenz = self.feld_hotkey.keySequence().toString(
             QKeySequence.SequenceFormat.PortableText
         )
+
+        if not sequenz and not self._bestaetige_entfernen():
+            return
+
         einstellungen.speichere_globalen_hotkey(self.kontext.conn, sequenz)
         self.kontext.bus.globaler_hotkey_geaendert.emit(sequenz)
+
+    def _bestaetige_entfernen(self) -> bool:
+        """Fragt, ob das Kürzel wirklich entfernt werden soll."""
+        antwort = QMessageBox.question(
+            self,
+            "Tastenkürzel",
+            "Das Feld ist leer. Das globale Tastenkürzel wird damit entfernt — "
+            "die Anwendung lässt sich dann nur noch über Fenster und Menü "
+            "erreichen.\n\nMöchten Sie es entfernen?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return antwort == QMessageBox.StandardButton.Yes
 
     def _zeige_hotkey_status(self, grund: str, meldung: str) -> None:
         """Zeigt an, ob das Kürzel wirkt — und wenn nicht, warum."""
         farben = {
             "ok": "#10B981",
+            # Grau, nicht grün: „Kein Kürzel belegt" ist kein Erfolg. In Grün
+            # sähe es aus, als wäre alles in Ordnung — während nichts auslöst.
+            "kein_kuerzel": "#6B7280",
             "wayland": "#F59E0B",
             "ungueltig": "#EF4444",
             "fehler": "#EF4444",
