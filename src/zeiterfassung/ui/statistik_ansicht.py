@@ -485,6 +485,15 @@ class StatistikAnsicht(QWidget):
         self._von, self._bis = zeitraum_fuer(self.auswahl_zeitraum.currentText(), date.today())
         self.aktualisieren()
 
+    def exportiere(self) -> None:
+        """Der Excel-Export, erreichbar auch über das Kürzel „Ctrl+Shift+E".
+
+        Die Schaltfläche hängt an ``_exportiere``. Der Einstieg von außen bekommt
+        einen eigenen Namen, damit das Hauptfenster nicht an einer internen
+        Methode hängt, die sich ändern darf.
+        """
+        self._exportiere()
+
     def _exportiere(self) -> None:
         """Schreibt den Zeitraum als Excel-Datei — wenn der Export schon bereitsteht."""
         vorschlag = f"zeiterfassung_{self._von.isoformat()}_{self._bis.isoformat()}.xlsx"

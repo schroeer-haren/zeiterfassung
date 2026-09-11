@@ -111,6 +111,7 @@ class Hauptfenster(QMainWindow):
             "ansicht.kuerzel": lambda: self.reiter.setCurrentIndex(6),
             "projekt.neu": self.projekt_ansicht.neues_projekt,
             "daten.sichern": self._sichere_jetzt,
+            "daten.exportieren": self.exportiere_excel,
             "datei.beenden": self.beenden,
         }
 
@@ -128,6 +129,12 @@ class Hauptfenster(QMainWindow):
             self.aktionen[definition.kennung] = aktion
             self.addAction(aktion)
 
+        # Die gespeicherten Kürzel gehören schon beim Aufbau auf die Aktionen.
+        # Ohne diesen Aufruf bliebe jede Aktion ohne Kürzel, bis jemand im Reiter
+        # „Tastenkürzel" auf Speichern drückt — der Reiter nennt dann Kürzel,
+        # die nichts auslösen.
+        self.wende_kuerzel_an()
+
     def wende_kuerzel_an(self) -> None:
         """Setzt die gespeicherten Kürzel auf die Aktionen."""
         gespeichert = lade_kuerzel(self.kontext.conn)
@@ -139,6 +146,7 @@ class Hauptfenster(QMainWindow):
         datei = self.menuBar().addMenu("&Datei")
         datei.addAction(self.aktionen["eintrag.neu"])
         datei.addAction(self.aktionen["daten.sichern"])
+        datei.addAction(self.aktionen["daten.exportieren"])
         datei.addSeparator()
         datei.addAction(self.aktionen["datei.beenden"])
 
@@ -206,6 +214,16 @@ class Hauptfenster(QMainWindow):
         """Wechselt auf die Wochenansicht und geht dort vor oder zurück."""
         self.reiter.setCurrentIndex(1)
         self.woche_ansicht.verschiebe_woche(wochen)
+
+    def exportiere_excel(self) -> None:
+        """Wechselt zur Statistik und schreibt den dort gewählten Zeitraum.
+
+        Wie bei „Tag zurück": Wer den Export auslöst, will den Zeitraum sehen, auf
+        den er sich bezieht. Der Reiterwechsel sorgt außerdem dafür, dass der
+        Dateidialog ein sichtbares Fenster hat, an dem er sich ausrichten kann.
+        """
+        self.reiter.setCurrentIndex(3)
+        self.statistik_ansicht.exportiere()
 
     def zeige_heute(self) -> None:
         """Holt das Fenster nach vorn und zeigt den heutigen Tag."""
