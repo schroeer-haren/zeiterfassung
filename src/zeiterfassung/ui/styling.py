@@ -174,37 +174,52 @@ QTabWidget::pane {{
 
 /* Ohne diese Zeile zeichnet macOS die Leiste hinter den Reitern in der Farbe des
    System-Erscheinungsbilds. Im erzwungenen hellen Modus bliebe dann ein dunkler
-   Balken mit dunkler Schrift stehen — unlesbar. */
+   Balken mit dunkler Schrift stehen — unlesbar.
+
+   Die Grundlinie trennt die Reiterleiste sichtbar vom Inhalt darunter. Ohne sie
+   gehen Reiter und Seite ineinander über, und man sieht nicht, wo die Navigation
+   aufhört. ``drawBase`` wird dabei abgeschaltet, sonst zeichnet Qt seine eigene
+   Linie darunter und es entstünde ein Doppelstrich. */
 QTabWidget::tab-bar {{
     background: {fenster};
 }}
 
 QTabBar {{
     background: {fenster};
+    border-bottom: 1px solid {raster};
+    qproperty-drawBase: 0;
 }}
 
+/* Alle Reiter halten unten Platz für die Markierung frei — auch die nicht
+   gewählten. Läge sie nur am gewählten Reiter, würde die Leiste beim Wechseln um
+   zwei Pixel springen. Zurückgenommene Reiter treten über die Schriftfarbe zurück,
+   nicht über den Kontrast: Sie müssen lesbar bleiben. */
 QTabBar::tab {{
-    padding: 8px 18px;
+    padding: 9px 18px;
     margin-right: 2px;
     border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
     background: {fenster};
-    color: {schrift};
+    color: {gedaempft};
 }}
 
-/* Der ausgewaehlte Reiter hebt sich durch eine hellere Flaeche ab und behaelt
-   dabei eine Schriftfarbe, die dazu passt. */
+/* Der ausgewaehlte Reiter hebt sich durch eine hellere Flaeche ab, traegt die
+   Markierungsfarbe an der Unterkante und behaelt eine Schriftfarbe, die dazu
+   passt. */
 QTabBar::tab:selected {{
     background: {"#2F3033" if dunkel else "#FFFFFF"};
     color: {schrift};
     border-color: {raster};
-    border-bottom-color: {"#2F3033" if dunkel else "#FFFFFF"};
+    border-bottom-color: {hervorhebung};
+    font-weight: 600;
 }}
 
 QTabBar::tab:hover:!selected {{
     background: {hover};
     color: {schrift};
+    border-bottom-color: {raster};
 }}
 
 QTableView, QTreeView, QListView, QTableWidget, QTableCornerButton::section {{

@@ -138,6 +138,95 @@ class TestStylesheet:
             block = stylesheet.split("\nQTabBar {")[1].split("}")[0]
             assert "background:" in block
 
+    def test_reiterleiste_hat_eine_grundlinie(self):
+        """Die Leiste muss sich sichtbar vom Inhalt darunter absetzen.
+
+        Ohne diese Linie gehen Reiter und Inhalt ineinander über — man sieht nicht,
+        wo die Navigation aufhört und die Seite anfängt.
+        """
+        for dunkel in (True, False):
+            stylesheet = erzeuge_stylesheet(dunkel)
+            block = stylesheet.split("\nQTabBar {")[1].split("}")[0]
+            assert "border-bottom:" in block, (
+                f"Keine Grundlinie unter der Reiterleiste "
+                f"({'dunkel' if dunkel else 'hell'})"
+            )
+
+    def test_qt_zeichnet_keine_zweite_grundlinie(self):
+        """Qt zeichnet von sich aus eine Linie — zusammen gäbe das einen Doppelstrich."""
+        for dunkel in (True, False):
+            stylesheet = erzeuge_stylesheet(dunkel)
+            block = stylesheet.split("\nQTabBar {")[1].split("}")[0]
+            ohne_leerzeichen = block.replace(" ", "").replace("\t", "")
+            assert "qproperty-drawBase:0;" in ohne_leerzeichen, block
+
+    def test_der_ausgewaehlte_reiter_traegt_eine_markierung(self):
+        """Ein Reiter, der nur etwas heller ist, ist kaum zu erkennen.
+
+        Er bekommt deshalb eine farbige Kante an der Unterkante. Geprüft wird, dass
+        sie sich deutlich von der Fläche des Reiters abhebt — eine Markierung in
+        deren eigener Farbe wäre keine.
+        """
+        from PySide6.QtGui import QColor
+
+        from zeiterfassung.ui.styling import rasterfarbe
+
+        for dunkel in (True, False):
+            stylesheet = erzeuge_stylesheet(dunkel)
+            abschnitt = stylesheet.split("QTabBar::tab:selected")[1].split("}")[0]
+            markierung = _farbwert(abschnitt, "border-bottom-color")
+            flaeche = _farbwert(abschnitt, "background")
+
+            assert markierung != rasterfarbe(dunkel), (
+                "Die Markierung hat die Farbe der Grundlinie — dann sieht man sie nicht"
+            )
+            assert markierung != flaeche, (
+                "Die Markierung hat die Farbe des Reiters selbst"
+            )
+            abstand = abs(QColor(markierung).lightness() - QColor(flaeche).lightness())
+            assert abstand > 40, (
+                f"Die Markierung hebt sich kaum ab "
+                f"({'dunkel' if dunkel else 'hell'}): {markierung} auf {flaeche}"
+            )
+
+    def test_nicht_gewaehlte_reiter_bleiben_lesbar(self):
+        """Zurückgenommene Reiter dürfen nicht im Hintergrund verschwinden."""
+        from PySide6.QtGui import QColor
+
+        from zeiterfassung.ui.styling import fensterfarbe
+
+        for dunkel in (True, False):
+            stylesheet = erzeuge_stylesheet(dunkel)
+            abschnitt = stylesheet.split("QTabBar::tab {")[1].split("}")[0]
+            schrift = _farbwert(abschnitt, "color")
+
+            grund = fensterfarbe(dunkel)
+            abstand = abs(QColor(grund).lightness() - QColor(schrift).lightness())
+            assert abstand > 80, (
+                f"Zu wenig Kontrast für nicht gewählte Reiter "
+                f"({'dunkel' if dunkel else 'hell'}): {schrift} auf {grund}"
+            )
+
+    def test_alle_reiter_haben_dieselbe_hoehe(self):
+        """Die Markierung darf die Reiter nicht unterschiedlich hoch machen.
+
+        Läge sie nur am ausgewählten Reiter, würde die Leiste beim Wechseln um zwei
+        Pixel springen. Deshalb hält der Grundzustand den Platz frei, und der
+        gewählte Reiter ändert nur noch die Farbe dieser Kante.
+        """
+        for dunkel in (True, False):
+            stylesheet = erzeuge_stylesheet(dunkel)
+            normal = stylesheet.split("QTabBar::tab {")[1].split("}")[0]
+            gewaehlt = stylesheet.split("QTabBar::tab:selected")[1].split("}")[0]
+
+            assert "border-bottom:" in normal, (
+                "Der normale Reiter hält keinen Platz für die Markierung frei"
+            )
+            assert "border-bottom:" not in gewaehlt, (
+                "Der gewählte Reiter setzt die Kantenbreite neu — die Leiste würde "
+                "beim Wechseln springen"
+            )
+
 
 def _farbwert(block: str, eigenschaft: str) -> str:
     """Liest einen Farbwert aus einem Stylesheet-Abschnitt."""
@@ -146,6 +235,12 @@ def _farbwert(block: str, eigenschaft: str) -> str:
         if zeile.startswith(f"{eigenschaft}:"):
             return zeile.split(":", 1)[1].strip().rstrip(";")
     raise AssertionError(f"Kein Wert für „{eigenschaft}“ gefunden in: {block}")
+
+
+def _randbreite(block: str, eigenschaft: str) -> str:
+    """Liest die Breite einer Kante, etwa ``2px`` aus ``border-bottom: 2px solid …``."""
+    wert = _farbwert(block, eigenschaft)
+    return wert.split()[0]
 
     def test_verwendet_palettenrollen_statt_fester_schriftfarben(self):
         # Feste Schriftfarben sind genau die Ursache dafür, dass Text in einem der
