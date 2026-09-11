@@ -137,9 +137,18 @@ class TagAnsicht(QWidget):
         self.knopf_loeschen = QPushButton("Löschen")
         self.knopf_loeschen.clicked.connect(self.loesche_eintrag)
 
+        self.knopf_abwesenheit = QPushButton("Urlaub / Abwesenheit …")
+        self.knopf_abwesenheit.setToolTip(
+            "Trägt für diesen Tag Urlaub, Krankheit oder Freizeitausgleich ein. "
+            "Das Tagessoll sinkt dadurch — bei einem halben Tag auf die Hälfte."
+        )
+        self.knopf_abwesenheit.clicked.connect(self.erfasse_abwesenheit)
+
         zeile.addWidget(self.knopf_neu)
         zeile.addWidget(self.knopf_bearbeiten)
         zeile.addWidget(self.knopf_loeschen)
+        zeile.addSpacing(16)
+        zeile.addWidget(self.knopf_abwesenheit)
         zeile.addStretch()
 
         self.hinweis_abwesenheit = QLabel()
@@ -281,8 +290,37 @@ class TagAnsicht(QWidget):
 
     # -- Aktionen -------------------------------------------------------------
 
+    def _vorschlag(self) -> tuple[int, int]:
+        """Was für einen neuen Eintrag vorgefüllt wird.
+
+        Der nächste Block beginnt dort, wo der letzte endete — oder, wenn noch
+        keiner erfasst ist, zur eingestellten üblichen Startzeit.
+        """
+        from zeiterfassung.domain.vorschlag import vorschlag_fuer_neuen_eintrag
+        from zeiterfassung.services import einstellungen
+
+        vorhandene = repo_eintraege.fuer_tag(self.kontext.conn, self._datum)
+        ueblich_start, ueblich_ende = einstellungen.lade_uebliche_zeiten(self.kontext.conn)
+        return vorschlag_fuer_neuen_eintrag(
+            vorhandene, ueblicher_start=ueblich_start, uebliches_ende=ueblich_ende
+        )
+
     def neuer_eintrag(self) -> None:
-        dialog = EintragDialog(self.kontext, datum=self._datum, parent=self)
+        dialog = EintragDialog(
+            self.kontext, datum=self._datum, vorschlag=self._vorschlag(), parent=self
+        )
+        dialog.exec()
+        self.aktualisieren()
+
+    def erfasse_abwesenheit(self) -> None:
+        """Öffnet den Dialog für Urlaub, Krankheit oder Freizeitausgleich.
+
+        Er trägt für den angezeigten Tag ein — nicht für heute. Wer in der
+        Wochenansicht zwei Tage zurückblättert, will den Urlaub dort eintragen.
+        """
+        from zeiterfassung.ui.dialog_abwesenheit import AbwesenheitDialog
+
+        dialog = AbwesenheitDialog(self.kontext, datum=self._datum, parent=self)
         dialog.exec()
         self.aktualisieren()
 

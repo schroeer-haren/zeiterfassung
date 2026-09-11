@@ -42,12 +42,16 @@ class EintragDialog(QDialog):
         *,
         datum: date,
         eintrag: Zeiteintrag | None = None,
+        vorschlag: tuple[int, int] | None = None,
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
         self.kontext = kontext
         self._eintrag = eintrag
         self._start_datum = datum
+        #: Vorbelegung für einen neuen Eintrag. Beim Bearbeiten ohne Wirkung —
+        #: dort zählen die Werte des Eintrags.
+        self._vorschlag = vorschlag
 
         self.setWindowTitle("Eintrag bearbeiten" if eintrag else "Neuer Eintrag")
         self.setMinimumWidth(460)
@@ -76,6 +80,15 @@ class EintragDialog(QDialog):
         zeiten.addWidget(self.feld_von)
         zeiten.addWidget(QLabel("bis"))
         zeiten.addWidget(self.feld_bis)
+
+        # Die Dauer steht rechts neben den Zeiten und rechnet beim Tippen mit —
+        # so sieht man sofort, was man gerade einträgt, ohne den Blick zu senken.
+        zeiten.addSpacing(16)
+        self.anzeige_dauer = QLabel()
+        schrift = self.anzeige_dauer.font()
+        schrift.setBold(True)
+        self.anzeige_dauer.setFont(schrift)
+        zeiten.addWidget(self.anzeige_dauer)
         zeiten.addStretch()
 
         behaelter = QWidget()
@@ -90,12 +103,6 @@ class EintragDialog(QDialog):
         formular.addRow("Notiz", self.feld_notiz)
 
         layout.addLayout(formular)
-
-        self.anzeige_dauer = QLabel()
-        schrift = self.anzeige_dauer.font()
-        schrift.setBold(True)
-        self.anzeige_dauer.setFont(schrift)
-        layout.addWidget(self.anzeige_dauer)
 
         self.anzeige_hinweis = QLabel()
         self.anzeige_hinweis.setWordWrap(True)
@@ -124,6 +131,12 @@ class EintragDialog(QDialog):
         else:
             heute = self._start_datum
             self.feld_datum.setDate(QDate(heute.year, heute.month, heute.day))
+            if self._vorschlag is not None:
+                # Vorbelegt, nicht festgelegt: Der Vorschlag knüpft an den letzten
+                # Eintrag des Tages an oder an die übliche Startzeit. Beides ist
+                # meistens richtig und immer änderbar.
+                self.feld_von.setze_minuten(self._vorschlag[0])
+                self.feld_bis.setze_minuten(self._vorschlag[1])
             self._waehle_projekt(None)
 
     def _fuelle_projekte(self) -> None:

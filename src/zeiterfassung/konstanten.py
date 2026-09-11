@@ -76,7 +76,9 @@ MODUS_BEZEICHNUNGEN = {
 }
 
 #: Vorgabe: Die Anwendung folgt dem Betriebssystem.
-STANDARD_DARSTELLUNG = MODUS_SYSTEM
+#: Vorgabe ist hell. „Wie das System“ bleibt wählbar, aber ein Programm, das
+#: beim ersten Start ungefragt dunkel wird, überrascht mehr, als es nützt.
+STANDARD_DARSTELLUNG = MODUS_HELL
 
 
 class AbwesenheitsArt(str, Enum):
