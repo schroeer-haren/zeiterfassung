@@ -160,6 +160,94 @@ class TestPruefen:
         assert "FEHLT" in str(fehler.value)
 
 
+class TestSignieren:
+    """Das Bündel bekommt eine Signatur mit stabiler Anforderung.
+
+    PyInstaller signiert von sich aus ad-hoc. Damit hängt die Anforderung von
+    macOS am **Hash** des Bündels — und der ändert sich bei jedem Neubau. macOS
+    hält die Anwendung dann für eine andere und vergisst die Freigabe für die
+    Bedienungshilfen. Der globale Hotkey löst danach nicht mehr aus, und die
+    Systemeinstellungen zeigen die Anwendung trotzdem als freigegeben an: Eine
+    Freigabe, die auf eine ältere Fassung zeigt.
+    """
+
+    @pytest.fixture
+    def buendel(self, tmp_path):
+        """Ein Bündel mit einem Programm darin."""
+        programm = tmp_path / "Zeiterfassung.app" / "Contents" / "MacOS" / "Zeiterfassung"
+        programm.parent.mkdir(parents=True)
+        programm.write_text("#!/bin/sh\n", encoding="utf-8")
+        return tmp_path / "Zeiterfassung.app"
+
+    @pytest.fixture
+    def codesign(self, monkeypatch):
+        """Fängt die Signaturaufrufe ab."""
+        gerufen: list[list[str]] = []
+
+        class Ergebnis:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        def merke(befehl, **_kwargs):
+            gerufen.append(list(befehl))
+            return Ergebnis()
+
+        monkeypatch.setattr(einrichten.subprocess, "run", merke)
+        monkeypatch.setattr(einrichten.shutil, "which", lambda _n: "/usr/bin/codesign")
+        return gerufen
+
+    def test_das_buendel_wird_signiert(self, buendel, codesign):
+        einrichten.signiere(buendel, plattform="darwin")
+
+        assert codesign, "es wurde nichts signiert"
+        assert any(str(buendel) in befehl for befehl in codesign)
+
+    def test_die_anforderung_haengt_an_der_kennung(self, buendel, codesign):
+        """Nicht am Hash — sonst ist die Freigabe nach jedem Bau weg."""
+        einrichten.signiere(buendel, plattform="darwin")
+
+        letzter = codesign[-1]
+        assert "--requirements" in letzter
+        anforderung = letzter[letzter.index("--requirements") + 1]
+        assert "designated" in anforderung
+        assert "identifier" in anforderung
+        assert "de.zeiterfassung.app" in anforderung
+
+    def test_das_buendel_wird_zuletzt_signiert(self, buendel, codesign):
+        """Von innen nach außen: Erst was drinliegt, dann die Hülle.
+
+        Umgekehrt würde die äußere Signatur durch die innere ungültig.
+        """
+        einrichten.signiere(buendel, plattform="darwin")
+
+        assert codesign[-1][-1] == str(buendel), (
+            "zuletzt wurde nicht das Bündel selbst signiert"
+        )
+
+    def test_auf_anderen_systemen_passiert_nichts(self, buendel, codesign):
+        assert einrichten.signiere(buendel, plattform="win32") is False
+        assert einrichten.signiere(buendel, plattform="linux") is False
+        assert codesign == []
+
+    def test_ohne_codesign_passiert_nichts(self, buendel, monkeypatch):
+        """Fehlt das Werkzeug, ist das kein Grund, den Bau scheitern zu lassen."""
+        monkeypatch.setattr(einrichten.shutil, "which", lambda _n: None)
+
+        assert einrichten.signiere(buendel, plattform="darwin") is False
+
+    def test_ein_fehlschlag_wird_gemeldet(self, buendel, monkeypatch):
+        class Ergebnis:
+            returncode = 1
+            stdout = ""
+            stderr = "kein Zertifikat"
+
+        monkeypatch.setattr(einrichten.subprocess, "run", lambda *a, **k: Ergebnis())
+        monkeypatch.setattr(einrichten.shutil, "which", lambda _n: "/usr/bin/codesign")
+
+        assert einrichten.signiere(buendel, plattform="darwin") is False
+
+
 class TestEntfernen:
     """Das Entfernen — und was dabei ausdrücklich **nicht** passiert."""
 

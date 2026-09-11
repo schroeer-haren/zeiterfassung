@@ -120,6 +120,35 @@ class TestFelder:
             )
 
 
+class TestBetrieb:
+    """Die Gruppe „Betrieb" — sie war gemeldet.
+
+    Ein Knopf, der über die ganze Breite zieht und seinen Text mittig setzt,
+    sieht neben den kompakten Knöpfen der übrigen Gruppen falsch aus.
+    """
+
+    def test_der_berechtigungsknopf_zieht_nicht_ueber_die_breite(self, ansicht):
+        knopf = ansicht.knopf_berechtigung
+        knopf.setVisible(True)
+        ansicht.resize(900, 1600)
+        ansicht.show()
+
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.processEvents()
+
+        assert knopf.width() < 400, (
+            f"der Knopf zieht über die ganze Breite ({knopf.width()} px)"
+        )
+
+    def test_der_hinweis_beginnt_links(self, ansicht):
+        """Ein mittig gesetzter Hinweis liest sich schlechter als ein linksbündiger."""
+        from PySide6.QtCore import Qt
+
+        ausrichtung = ansicht.anzeige_hotkey.alignment()
+        assert ausrichtung & Qt.AlignmentFlag.AlignLeft
+
+
 class TestGefahrenzone:
     def test_die_gruppe_ist_vorhanden(self, ansicht):
         from PySide6.QtWidgets import QGroupBox

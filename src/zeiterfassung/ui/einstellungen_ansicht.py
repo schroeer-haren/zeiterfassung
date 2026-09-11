@@ -213,23 +213,38 @@ class EinstellungenAnsicht(QWidget):
         self.anzeige_hotkey = QLabel()
         self.anzeige_hotkey.setWordWrap(True)
         self.anzeige_hotkey.setEnabled(False)
-        formular.addRow("", self.anzeige_hotkey)
+        # Linksbündig: In einem Formular sitzt die Beschriftung in der linken
+        # Spalte, der Text in der rechten. Eine mittig gesetzte Zeile fällt aus
+        # dem Raster und liest sich schlechter.
+        self.anzeige_hotkey.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        formular.addRow(self.anzeige_hotkey)
 
         # Dieser Knopf erscheint nur, wenn macOS die Freigabe verlangt — dann führt
         # er direkt an die richtige Stelle in den Systemeinstellungen.
         self.knopf_berechtigung = QPushButton("Bedienungshilfen öffnen …")
         self.knopf_berechtigung.clicked.connect(self._oeffne_bedienungshilfen)
         self.knopf_berechtigung.setVisible(False)
-        formular.addRow("", self.knopf_berechtigung)
+
+        # In einem Behälter mit Dehnung, damit der Knopf seine natürliche Breite
+        # behält: Direkt in die Formularzeile gesetzt, zöge er sich über die
+        # ganze Breite und setzte seinen Text mittig.
+        berechtigung_zeile = QHBoxLayout()
+        berechtigung_zeile.addWidget(self.knopf_berechtigung)
+        berechtigung_zeile.addStretch()
+        berechtigung_behaelter = QWidget()
+        berechtigung_behaelter.setLayout(berechtigung_zeile)
+        formular.addRow(berechtigung_behaelter)
 
         self.schalter_autostart = QCheckBox("Beim Anmelden automatisch starten")
         self.schalter_autostart.toggled.connect(self._autostart_geaendert)
-        formular.addRow("", self.schalter_autostart)
+        formular.addRow(self.schalter_autostart)
 
         self.anzeige_autostart = QLabel()
         self.anzeige_autostart.setWordWrap(True)
         self.anzeige_autostart.setEnabled(False)
-        formular.addRow("", self.anzeige_autostart)
+        formular.addRow(self.anzeige_autostart)
 
         self.kontext.bus.hotkey_status_geaendert.connect(self._zeige_hotkey_status)
 

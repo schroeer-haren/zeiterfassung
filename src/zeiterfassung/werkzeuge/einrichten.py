@@ -33,7 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from zeiterfassung.konstanten import APP_NAME
+from zeiterfassung.konstanten import APP_NAME, BUNDLE_ID
 from zeiterfassung.services import verknuepfung_inhalt
 
 __all__ = [
@@ -137,6 +137,102 @@ def lege_ab(gebaut: Path, ziel: Path) -> Path:
     return ziel
 
 
+def signiere(buendel: Path, *, plattform: str | None = None) -> bool:
+    """Gibt dem Bündel eine Signatur mit **stabiler** Anforderung. (macOS)
+
+    PyInstaller signiert von sich aus — ad-hoc. Damit hängt die Anforderung, die
+    macOS an die Anwendung stellt, am **Hash** des Bündels. Der ändert sich bei
+    jedem Neubau, und macOS hält die Anwendung danach für eine andere: Die
+    Freigabe für die Bedienungshilfen ist vergessen, und der globale Hotkey löst
+    nicht mehr aus.
+
+    Das Tückische daran: Die Systemeinstellungen zeigen die Anwendung weiterhin
+    als freigegeben an. Die Freigabe zeigt nur auf eine ältere Fassung, und es
+    kommt **keine neue Nachfrage**. Wer nicht weiß, dass ein Neubau die Ursache
+    ist, sucht den Fehler im Hotkey-Dienst.
+
+    Mit einer Anforderung, die an der **Kennung** hängt statt am Hash, bleibt die
+    Freigabe über Neubauten hinweg bestehen.
+
+    Signiert wird von innen nach außen: erst die Programme im Bündel, zuletzt die
+    Hülle. Umgekehrt würde die äußere Signatur durch die innere ungültig.
+
+    Gibt zurück, ob signiert wurde. Auf anderen Systemen und ohne ``codesign``
+    geschieht nichts — der Bau läuft trotzdem durch.
+    """
+    import sys as _sys
+
+    gewaehlt = _sys.platform if plattform is None else plattform
+    if gewaehlt != "darwin":
+        return False
+
+    codesign = shutil.which("codesign")
+    if codesign is None:
+        return False
+
+    erfolg = True
+    for teil in _mach_o_dateien(buendel):
+        if not _rufe_codesign(codesign, teil):
+            erfolg = False
+
+    # Zuletzt die Hülle — mit der Anforderung, die den Neubau übersteht.
+    if not _rufe_codesign(
+        codesign,
+        buendel,
+        "--requirements",
+        f'=designated => identifier "{BUNDLE_ID}"',
+    ):
+        erfolg = False
+    return erfolg
+
+
+def _mach_o_dateien(buendel: Path) -> list[Path]:
+    """Alle ausführbaren Dateien im Bündel, innen zuerst.
+
+    **Nicht** nach Endung gesucht: Die entscheidenden Dateien heißen
+    ``QtCore`` oder ``Python`` — ohne Endung. Ein Filter auf ``*.dylib`` würde
+    sie überspringen, und die Signatur wäre unvollständig.
+    """
+    gefunden: list[Path] = []
+    for pfad in sorted(buendel.rglob("*")):
+        if not pfad.is_file() or pfad.is_symlink():
+            continue
+        if _ist_mach_o(pfad):
+            gefunden.append(pfad)
+
+    # Tiefe zuerst: Was weiter unten liegt, wird vorher signiert.
+    gefunden.sort(key=lambda p: len(p.parts), reverse=True)
+    return gefunden
+
+
+def _ist_mach_o(pfad: Path) -> bool:
+    """Sagt, ob eine Datei ein ausführbares Programm für macOS ist."""
+    try:
+        ergebnis = subprocess.run(
+            ["file", "-b", str(pfad)], capture_output=True, text=True, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "Mach-O" in (ergebnis.stdout or "")
+
+
+def _rufe_codesign(codesign: str, ziel: Path, *zusatz: str) -> bool:
+    """Signiert ein Ziel und meldet, ob es geklappt hat."""
+    try:
+        ergebnis = subprocess.run(
+            [codesign, "--force", "--sign", "-", *zusatz, str(ziel)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+    if ergebnis.returncode != 0:
+        return False
+    return True
+
+
 def pruefe(programm: Path, *, still: bool = False) -> str:
     """Führt den Selbsttest des abgelegten Programms aus.
 
@@ -178,6 +274,12 @@ def richte_ein(*, projekt: Path | None = None) -> int:
         ziel = verknuepfung_inhalt.programmpfad()
         print(f"Lege ab unter {ziel} …")
         lege_ab(gebaut, ziel)
+
+        # Signieren **vor** dem Prüfen: Der Selbsttest startet das Programm, und
+        # macOS hätte an einem unsignierten Bündel auf Apple Silicon ohnehin
+        # etwas auszusetzen.
+        if signiere(ziel):
+            print("Signiert — die Freigabe für die Bedienungshilfen bleibt erhalten.")
 
         programm = verknuepfung_inhalt.ausfuehrbar(ziel)
         print("Prüfe das Ergebnis …")
