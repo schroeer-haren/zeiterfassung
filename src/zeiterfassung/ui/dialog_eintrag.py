@@ -97,6 +97,9 @@ class EintragDialog(QDialog):
         formular.addRow("Datum", self.feld_datum)
 
         zeiten = QHBoxLayout()
+        # Ohne Ränder: Das Layout sitzt in einem eigenen Behälter, und dessen
+        # Standardrand rückte „Von" gegenüber den anderen Feldern nach rechts ein.
+        zeiten.setContentsMargins(0, 0, 0, 0)
         self.feld_von = ZeitEingabe(480)
         self.feld_von.wert_geaendert.connect(self._aktualisiere_dauer)
         self.feld_bis = ZeitEingabe(660, erlaubt_24_uhr=True)

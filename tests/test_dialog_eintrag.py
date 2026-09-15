@@ -222,3 +222,28 @@ class TestEnterSpeichertGetippteZeit:
             assert [(e.start_min, e.ende_min) for e in gespeichert] == [erwartet]
         finally:
             dialog.deleteLater()
+
+
+class TestAusrichtung:
+    """Gemeldet: „Von" stand weiter rechts als Datum, Projekt und Notiz.
+
+    Die Zeiten liegen in einem eigenen Behälter, und dessen Layout brachte den
+    Standardrand mit. Geprüft wird die linke Kante im Dialog.
+    """
+
+    def test_von_beginnt_buendig_mit_dem_datum(self, kontext, eintrag):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication
+
+        dialog = _dialog(kontext, eintrag=eintrag)
+        try:
+            dialog.show()
+            QApplication.processEvents()
+
+            def links(feld) -> int:
+                return feld.mapTo(dialog, QPoint(0, 0)).x()
+
+            assert links(dialog.feld_von) == links(dialog.feld_datum)
+            assert links(dialog.feld_von) == links(dialog.feld_notiz)
+        finally:
+            dialog.deleteLater()

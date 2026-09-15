@@ -195,6 +195,8 @@ class EinstellungenAnsicht(QWidget):
         formular = QFormLayout(gruppe)
 
         hotkey_zeile = QHBoxLayout()
+        # Ohne Ränder, sonst rückt das Feld im Behälter gegenüber den übrigen ein.
+        hotkey_zeile.setContentsMargins(0, 0, 0, 0)
         self.feld_hotkey = KuerzelEingabe()
         self.feld_hotkey.setClearButtonEnabled(True)
         self.feld_hotkey.setToolTip(
