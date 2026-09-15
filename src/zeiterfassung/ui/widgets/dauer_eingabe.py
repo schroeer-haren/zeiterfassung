@@ -57,7 +57,8 @@ class DauerEingabe(QLineEdit):
 
     def keyPressEvent(self, ereignis) -> None:  # noqa: N802 — Qt-Vorgabe
         text = ereignis.text()
-        if text and not (text.isdigit() or text in (":", ".", ",")):
+        # Steuerzeichen durchlassen — Begründung in ``ZeitEingabe.keyPressEvent``.
+        if text and text.isprintable() and not (text.isdigit() or text in (":", ".", ",")):
             ereignis.ignore()
             return
         super().keyPressEvent(ereignis)

@@ -80,7 +80,11 @@ class ZeitEingabe(QLineEdit):
     def keyPressEvent(self, ereignis) -> None:  # noqa: N802 — Qt-Vorgabe
         """Eingaben mit Doppelpunkt oder Ziffern durchlassen, Rest ignorieren."""
         text = ereignis.text()
-        if text and not (text.isdigit() or text in (":", ".", ",")):
+        # Nur druckbare Zeichen prüfen: Unter Windows bringen Entf, Rücktaste und
+        # Strg+A Steuerzeichen als Text mit (``\x7f``, ``\x08``, ``\x01``). Würden
+        # die mitgefiltert, ließe sich im Feld nichts mehr löschen — auf dem Mac
+        # fällt das nicht auf, weil der Text dort anders aussieht.
+        if text and text.isprintable() and not (text.isdigit() or text in (":", ".", ",")):
             ereignis.ignore()
             return
         super().keyPressEvent(ereignis)
