@@ -363,6 +363,25 @@ class EinrichtungsDialog(QDialog):
 
     def _richte_ein(self) -> None:
         """Übernimmt die getroffenen Entscheidungen."""
+        from PySide6.QtWidgets import QMessageBox
+
+        from zeiterfassung.domain.fehler import ValidierungsFehler
+        from zeiterfassung.domain.vorschlag import pruefe_ueblichen_rahmen
+
+        # Vor dem Speichern, und der Dialog bleibt offen: Ein Rahmen mit dem Ende
+        # vor dem Beginn würde beim Laden still durch die Vorgabe ersetzt.
+        fehler = self.feld_uebliche_start.pruefe() or self.feld_uebliche_ende.pruefe()
+        if fehler is None:
+            try:
+                pruefe_ueblichen_rahmen(
+                    self.feld_uebliche_start.minuten(), self.feld_uebliche_ende.minuten()
+                )
+            except ValidierungsFehler as grund:
+                fehler = str(grund)
+        if fehler:
+            QMessageBox.warning(self, "Einrichtung", fehler)
+            return
+
         self._speichere_arbeitszeit()
         self._speichere_betrieb()
         self.accept()

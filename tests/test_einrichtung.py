@@ -354,6 +354,33 @@ class TestAbschluss:
 
         assert einstellungen.lade_uebliche_zeiten(kontext.conn) == (480, 1020)
 
+    def test_ende_vor_beginn_wird_gemeldet_und_nicht_uebernommen(
+        self, dialog, kontext, monkeypatch
+    ):
+        """Dieselbe Prüfung wie in den Einstellungen.
+
+        Ohne sie würde der Rahmen gespeichert und beim nächsten Laden still durch
+        die Vorgabe ersetzt. Der Dialog bleibt offen, damit man es korrigieren kann.
+        """
+        from PySide6.QtWidgets import QMessageBox
+
+        from zeiterfassung.services import einstellungen
+
+        warnungen: list = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnungen.append(a))
+        vorher = einstellungen.lade_uebliche_zeiten(kontext.conn)
+
+        dialog.feld_uebliche_start.setText("18:00")
+        dialog.feld_uebliche_ende.setText("08:00")
+        dialog._richte_ein()
+
+        assert len(warnungen) == 1
+        assert "nach dem Beginn" in warnungen[0][2]
+        assert einstellungen.lade_uebliche_zeiten(kontext.conn) == vorher
+        assert einstellungen.ist_einrichtung_fertig(kontext.conn) is False, (
+            "die Einrichtung wurde trotz Fehler abgeschlossen"
+        )
+
     def test_hotkey_wird_gemerkt(self, dialog, kontext):
         from PySide6.QtGui import QKeySequence
 
