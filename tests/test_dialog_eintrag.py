@@ -186,3 +186,39 @@ class TestLoeschen:
             dialog.deleteLater()
 
         assert repo_eintraege.nach_id(kontext.conn, eintrag.id) is not None
+
+
+class TestEnterSpeichertGetippteZeit:
+    """Gemeldet: Uhrzeit ändern und direkt Enter drücken speicherte den alten Wert.
+
+    Das Feld übernahm die Eingabe erst beim Verlassen. Enter löst aber den
+    Standardknopf aus, ohne dass das Feld den Fokus verliert — gespeichert
+    wurde, was vorher dastand. Der Test tippt und drückt Enter wie ein Mensch,
+    ohne dazwischen das Feld zu wechseln.
+    """
+
+    @pytest.mark.parametrize("feldname, erwartet", [("feld_von", (9 * 60 + 30, 12 * 60)),
+                                                   ("feld_bis", (11 * 60, 13 * 60 + 15))])
+    def test_enter_direkt_nach_dem_tippen(self, kontext, eintrag, feldname, erwartet):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+
+        from zeiterfassung.db import repo_eintraege
+
+        dialog = _dialog(kontext, eintrag=eintrag)
+        try:
+            dialog.show()
+            feld = getattr(dialog, feldname)
+            feld.setFocus()
+            QApplication.processEvents()
+
+            feld.selectAll()
+            QTest.keyClicks(feld, "09:30" if feldname == "feld_von" else "13:15")
+            QTest.keyClick(feld, Qt.Key.Key_Return)
+            QApplication.processEvents()
+
+            gespeichert = repo_eintraege.fuer_tag(kontext.conn, date(2026, 9, 12))
+            assert [(e.start_min, e.ende_min) for e in gespeichert] == [erwartet]
+        finally:
+            dialog.deleteLater()

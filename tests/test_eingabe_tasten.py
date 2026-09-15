@@ -91,3 +91,24 @@ class TestFilterBleibtWirksam:
         _drücke(feld, Qt.Key.Key_5, "5")
 
         assert feld.text() == "08:05"
+
+
+class TestWertOhneFokuswechsel:
+    """Wer tippt und dann direkt Enter drückt, verlässt das Feld nie.
+
+    ``minuten()`` muss deshalb den getippten Text liefern und nicht den Wert,
+    der beim letzten Verlassen übernommen wurde.
+    """
+
+    def test_minuten_liefert_den_getippten_wert(self, feld):
+        from PySide6.QtTest import QTest
+
+        feld.selectAll()
+        QTest.keyClicks(feld, "09:30")
+
+        assert feld.minuten() == 9 * 60 + 30
+
+    def test_unlesbarer_text_behaelt_den_letzten_wert(self, feld):
+        feld.setText("9:")
+
+        assert feld.minuten() == 480

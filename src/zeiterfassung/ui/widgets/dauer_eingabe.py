@@ -28,8 +28,9 @@ class DauerEingabe(QLineEdit):
         self.setze_minuten(minuten)
 
     def minuten(self) -> int:
-        """Der aktuelle Wert in Minuten."""
-        return self._minuten
+        """Der aktuelle Wert in Minuten — aus dem Text, siehe ``ZeitEingabe.minuten``."""
+        gelesen = self._lese_eingabe()
+        return self._minuten if gelesen is None else gelesen
 
     def setze_minuten(self, minuten: int) -> None:
         self._minuten = minuten

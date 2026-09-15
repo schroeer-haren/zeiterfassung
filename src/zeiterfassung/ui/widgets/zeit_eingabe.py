@@ -32,8 +32,15 @@ class ZeitEingabe(QLineEdit):
         self.setze_minuten(minuten)
 
     def minuten(self) -> int:
-        """Der aktuelle Wert in Minuten seit Mitternacht."""
-        return self._minuten
+        """Der aktuelle Wert in Minuten seit Mitternacht.
+
+        Gelesen wird der Text, nicht der zuletzt übernommene Wert: Wer tippt und
+        direkt Enter drückt, verlässt das Feld nie, und ``focusOutEvent`` läuft
+        nicht. Gespeichert würde sonst, was vor dem Tippen dastand. Nur ein
+        unlesbarer Text fällt auf den letzten gültigen Wert zurück.
+        """
+        gelesen = self._lese_eingabe()
+        return self._minuten if gelesen is None else gelesen
 
     def setze_minuten(self, minuten: int) -> None:
         """Setzt den Wert und aktualisiert die Anzeige."""
