@@ -174,7 +174,10 @@ def windows_verknuepfung(basis: Path | None = None) -> Path:
 #: liegen bleibt. Ein Pfad im Projektbaum verschwindet beim nächsten Aufräumen.
 PROGRAMMORDNER_MACOS = ("Applications",)
 PROGRAMMORDNER_WINDOWS = ("AppData", "Local", "Programs")
-PROGRAMMORDNER_LINUX = (".local", "share")
+# Nicht ``.local/share``: Dort liegt unter Linux der Datenordner
+# (``~/.local/share/Zeiterfassung``), und Einrichten wie Entfernen löschen den
+# Programmordner vollständig — mitsamt Datenbank und Sicherungen.
+PROGRAMMORDNER_LINUX = (".local", "opt")
 
 
 def programmordner(plattform: str | None = None, zuhause: Path | None = None) -> Path:

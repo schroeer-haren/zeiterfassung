@@ -377,7 +377,7 @@ class TestProgrammablage:
         [
             ("darwin", "Applications"),
             ("win32", "Programs"),
-            ("linux", "share"),
+            ("linux", "opt"),
         ],
     )
     def test_der_ordner_je_system(self, plattform, erwartet, tmp_path):
@@ -399,6 +399,28 @@ class TestProgrammablage:
         pfad = verknuepfung_inhalt.programmpfad("linux", zuhause=tmp_path)
         assert pfad.name == "Zeiterfassung"
         assert ".local" in pfad.parts
+
+    @pytest.mark.parametrize(
+        ("plattform", "daten"),
+        [
+            ("darwin", ("Library", "Application Support", "Zeiterfassung")),
+            ("win32", ("AppData", "Roaming", "Zeiterfassung")),
+            ("linux", (".local", "share", "Zeiterfassung")),
+        ],
+    )
+    def test_programm_und_daten_liegen_getrennt(self, plattform, daten, tmp_path):
+        """Einrichten und Entfernen löschen den Programmordner vollständig.
+
+        Unter Linux lag er früher bei ``~/.local/share/Zeiterfassung`` — genau dort,
+        wo auch die Datenbank und die Sicherungen liegen. Ein Neubau hätte sie
+        mitgelöscht. Keiner der beiden Ordner darf im anderen stecken.
+        """
+        programm = verknuepfung_inhalt.programmpfad(plattform, zuhause=tmp_path)
+        datenordner = tmp_path.joinpath(*daten)
+
+        assert programm != datenordner
+        assert datenordner not in programm.parents, "das Programm liegt im Datenordner"
+        assert programm not in datenordner.parents, "die Daten liegen im Programmordner"
 
 
 class TestAusfuehrbar:

@@ -175,12 +175,45 @@ def baue(projekt: Path, *, still: bool = False) -> Path:
     return gebaut
 
 
+def _enthaelt_daten(ziel: Path) -> Path | None:
+    """Gibt den Datenordner zurück, wenn ``ziel`` er ist oder ihn enthält.
+
+    Einrichten und Entfernen löschen den Programmordner vollständig. Unter Linux
+    fiel er früher mit dem Datenordner zusammen; ein Neubau hätte Datenbank und
+    Sicherungen mitgenommen. Die Pfade sind inzwischen getrennt — diese Prüfung
+    ist die zweite Sicherung, falls sie je wieder zusammenfallen, etwa durch einen
+    umgestellten Datenordner. Geprüft wird deshalb auch der aus ``config.json``.
+    """
+    from zeiterfassung import config, pfade
+
+    standard = pfade.datenverzeichnis()
+    kandidaten = [standard]
+    try:
+        kandidaten.append(config.effektives_datenverzeichnis(config.laden(), standard))
+    except Exception:  # noqa: BLE001 — eine kaputte Konfiguration hebt den Schutz nicht auf
+        pass
+
+    ziel = ziel.resolve()
+    for daten in kandidaten:
+        daten = daten.resolve()
+        if ziel == daten or ziel in daten.parents:
+            return daten
+    return None
+
+
 def lege_ab(gebaut: Path, ziel: Path) -> Path:
     """Legt das gebaute Programm an seinen Platz und gibt den Pfad zurück.
 
     Eine vorhandene Fassung wird vorher entfernt: Lägen zwei daneben, könnte das
     System auf die alte stoßen — bei macOS an der gleichen Kennung.
     """
+    daten = _enthaelt_daten(ziel)
+    if daten is not None:
+        raise RuntimeError(
+            f"Das Programm soll nach {ziel} — dort liegt aber der Datenordner "
+            f"({daten}). Beim Ablegen würde er gelöscht. Abgebrochen, nichts wurde "
+            "verändert."
+        )
     ziel.parent.mkdir(parents=True, exist_ok=True)
     if ziel.exists():
         shutil.rmtree(ziel)
@@ -418,8 +451,14 @@ def entferne(*, frage=None) -> int:
 
     # 3. Das Programm
     ziel = verknuepfung_inhalt.programmpfad()
+    geschuetzt = _enthaelt_daten(ziel)
     try:
-        if ziel.exists():
+        if geschuetzt is not None:
+            fehler.append(
+                f"Programm: {ziel} enthält den Datenordner ({geschuetzt}) und wurde "
+                "deshalb nicht gelöscht."
+            )
+        elif ziel.exists():
             shutil.rmtree(ziel)
             schritte.append(f"Programm entfernt: {ziel}")
     except OSError as grund:

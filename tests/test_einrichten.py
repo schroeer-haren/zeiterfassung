@@ -354,6 +354,61 @@ class TestEntfernen:
         ausgabe = capsys.readouterr().out
         assert str(daten) in ausgabe
 
+    @pytest.mark.parametrize("lage", ["gleich", "darueber"])
+    def test_ein_programmordner_mit_den_daten_bleibt_stehen(
+        self, umgebung, monkeypatch, lage
+    ):
+        """Die zweite Sicherung neben den getrennten Pfaden.
+
+        Unter Linux fielen Programm- und Datenordner früher zusammen. Sollte das je
+        wieder passieren — durch einen umgestellten Datenordner oder eine geänderte
+        Vorgabe —, wird lieber gar nichts gelöscht als die Arbeitszeit von Monaten.
+        """
+        daten, _, _ = umgebung
+        ziel = daten if lage == "gleich" else daten.parent
+        monkeypatch.setattr(
+            einrichten.verknuepfung_inhalt, "programmpfad", lambda *a, **k: ziel
+        )
+
+        assert einrichten.entferne() == 1
+
+        assert (daten / "zeiterfassung.db").read_text(encoding="utf-8") == "meine Zeiten"
+        assert (daten / "backups" / "sicherung.db").is_file()
+
+
+class TestDatenSchutzBeimAblegen:
+    """``lege_ab`` löscht die alte Fassung — aber nie einen Ordner mit den Daten."""
+
+    @pytest.fixture
+    def daten(self, tmp_path, monkeypatch):
+        from zeiterfassung import pfade
+
+        ordner = tmp_path / "share" / "Zeiterfassung"
+        ordner.mkdir(parents=True)
+        (ordner / "zeiterfassung.db").write_text("meine Zeiten", encoding="utf-8")
+        monkeypatch.setattr(pfade, "datenverzeichnis", lambda: ordner)
+        return ordner
+
+    @pytest.fixture
+    def gebaut(self, tmp_path):
+        ordner = tmp_path / "dist" / "Zeiterfassung"
+        ordner.mkdir(parents=True)
+        (ordner / "Zeiterfassung").write_text("neu", encoding="utf-8")
+        return ordner
+
+    @pytest.mark.parametrize("lage", ["gleich", "darueber"])
+    def test_ein_ziel_mit_den_daten_wird_abgelehnt(self, daten, gebaut, lage):
+        ziel = daten if lage == "gleich" else daten.parent
+
+        with pytest.raises(RuntimeError, match="Datenordner"):
+            einrichten.lege_ab(gebaut, ziel)
+
+        assert (daten / "zeiterfassung.db").read_text(encoding="utf-8") == "meine Zeiten"
+
+    def test_ein_getrenntes_ziel_geht_weiter(self, daten, gebaut, tmp_path):
+        ziel = einrichten.lege_ab(gebaut, tmp_path / "opt" / "Zeiterfassung")
+        assert (ziel / "Zeiterfassung").read_text(encoding="utf-8") == "neu"
+
 
 class TestLaufendeAnwendung:
     """Bauen, während die Anwendung läuft, macht sie kaputt.
