@@ -21,7 +21,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from zeiterfassung.domain.fehler import ValidierungsFehler
 from zeiterfassung.domain.modelle import HALBTAGE_PRO_TAG, Arbeitszeit
+from zeiterfassung.domain.vorschlag import pruefe_ueblichen_rahmen
 from zeiterfassung.konstanten import (
     BUNDESLAENDER,
     DARSTELLUNGS_MODI,
@@ -34,6 +36,7 @@ from zeiterfassung.services.kontext import Kontext
 from zeiterfassung.ui.widgets.dauer_eingabe import DauerEingabe
 from zeiterfassung.ui.widgets.fokus import mache_tab_erreichbar
 from zeiterfassung.ui.widgets.kuerzel_eingabe import KuerzelEingabe
+from zeiterfassung.ui.widgets.zeit_eingabe import ZeitEingabe
 
 
 def _begrenze_auf_inhalt(feld, breitester_text: str) -> None:
@@ -119,6 +122,26 @@ class EinstellungenAnsicht(QWidget):
         self.feld_wochenarbeitszeit.wert_geaendert.connect(self._wochenarbeitszeit_geaendert)
         self.feld_wochenarbeitszeit.editingFinished.connect(self._verteile_wochenarbeitszeit)
         obere.addRow("Wochenarbeitszeit", self.feld_wochenarbeitszeit)
+
+        # Hier und nicht nur in der Einrichtung: Die Startzeit bestimmt, womit ein
+        # neuer Tag vorgefüllt wird, und wer sie ändern will, sucht bei der
+        # Arbeitszeit — nicht in einem Dialog, den man einmal durchlaufen hat.
+        rahmen = QHBoxLayout()
+        # Ohne Ränder, sonst rückt „von" im Behälter gegenüber den übrigen Feldern ein.
+        rahmen.setContentsMargins(0, 0, 0, 0)
+        self.feld_uebliche_start = ZeitEingabe(7 * 60)
+        self.feld_uebliche_ende = ZeitEingabe(18 * 60, erlaubt_24_uhr=True)
+        rahmen.addWidget(self.feld_uebliche_start)
+        rahmen.addWidget(QLabel("bis"))
+        rahmen.addWidget(self.feld_uebliche_ende)
+        rahmen.addStretch()
+        behaelter = QWidget()
+        behaelter.setLayout(rahmen)
+        obere.addRow("Übliche Arbeitszeit", behaelter)
+
+        hinweis = QLabel("Ein neuer Tag beginnt mit dieser Startzeit.")
+        hinweis.setEnabled(False)
+        obere.addRow("", hinweis)
         layout.addLayout(obere)
 
         verteilung = QFormLayout()
@@ -362,6 +385,10 @@ class EinstellungenAnsicht(QWidget):
         self.feld_uebertrag.setValue(arbeitszeit.uebertrag_halbtage / HALBTAGE_PRO_TAG)
         self.feld_ueberstunden_start.setze_minuten(arbeitszeit.ueberstunden_start_min)
 
+        start, ende = einstellungen.lade_uebliche_zeiten(self.kontext.conn)
+        self.feld_uebliche_start.setze_minuten(start)
+        self.feld_uebliche_ende.setze_minuten(ende)
+
         stelle = self.auswahl_bundesland.findData(arbeitszeit.bundesland)
         if stelle >= 0:
             self.auswahl_bundesland.setCurrentIndex(stelle)
@@ -412,6 +439,11 @@ class EinstellungenAnsicht(QWidget):
         einstellungen.speichere_backup_alter(
             self.kontext.conn, self.feld_sicherungsalter.value()
         )
+        einstellungen.speichere_uebliche_zeiten(
+            self.kontext.conn,
+            self.feld_uebliche_start.minuten(),
+            self.feld_uebliche_ende.minuten(),
+        )
         self.kontext.conn.commit()
 
         self.kontext.bus.einstellungen_geaendert.emit()
@@ -436,6 +468,16 @@ class EinstellungenAnsicht(QWidget):
         # jeder Tag ein Saldo von null hätte und die Überstundenrechnung sinnlos würde.
         if sum(feld.minuten() for feld in self._wochentag_felder) == 0:
             return "Mindestens ein Wochentag braucht eine Sollzeit."
+
+        fehler = self.feld_uebliche_start.pruefe() or self.feld_uebliche_ende.pruefe()
+        if fehler:
+            return fehler
+        try:
+            pruefe_ueblichen_rahmen(
+                self.feld_uebliche_start.minuten(), self.feld_uebliche_ende.minuten()
+            )
+        except ValidierungsFehler as grund:
+            return str(grund)
 
         return None
 

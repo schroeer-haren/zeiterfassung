@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from zeiterfassung.domain.fehler import ValidierungsFehler
 from zeiterfassung.domain.modelle import Zeiteintrag
 
 #: Wie lange ein vorgeschlagener Eintrag dauert.
@@ -31,6 +32,20 @@ STANDARDDAUER_MIN = 60
 #: Fallback, wenn keine üblichen Zeiten eingestellt sind. Ein üblicher
 #: Bürobeginn — besser als Mitternacht.
 FALLBACK_START_MIN = 8 * 60
+
+
+def pruefe_ueblichen_rahmen(start: int, ende: int) -> None:
+    """Weist einen üblichen Arbeitsrahmen ab, dessen Ende nicht nach dem Beginn liegt.
+
+    Anders als bei einem Zeiteintrag gibt es hier kein „über Mitternacht": Der
+    Rahmen begrenzt den Vorschlag innerhalb **eines** Tages. Beim Laden würde ein
+    solcher Rahmen still durch die Vorgabe ersetzt — deshalb wird er schon beim
+    Speichern gemeldet, sonst verschwände die Eingabe ohne Erklärung.
+    """
+    if ende <= start:
+        raise ValidierungsFehler(
+            "Das Ende der üblichen Arbeitszeit muss nach dem Beginn liegen."
+        )
 
 
 def vorschlag_fuer_neuen_eintrag(

@@ -117,3 +117,31 @@ class TestUeblicheZeitenFehlen:
     def test_die_dauer_stimmt_auch_dann(self, vorschlag):
         von, bis = vorschlag([], ueblicher_start=None, uebliches_ende=None)
         assert bis - von == 60
+
+
+class TestUeblicherRahmen:
+    """Ein Rahmen, dessen Ende nicht nach dem Beginn liegt, ist keiner.
+
+    Beim Laden würde er still auf die Vorgabe zurückgesetzt — wer ihn eingibt,
+    sähe also nie, dass seine Eingabe verworfen wurde. Deshalb wird er schon
+    beim Speichern abgewiesen.
+    """
+
+    @pytest.fixture
+    def pruefe(self):
+        from zeiterfassung.domain.vorschlag import pruefe_ueblichen_rahmen
+
+        return pruefe_ueblichen_rahmen
+
+    def test_ein_gewoehnlicher_rahmen_ist_in_ordnung(self, pruefe):
+        pruefe(8 * 60, 17 * 60)
+
+    def test_bis_mitternacht_ist_in_ordnung(self, pruefe):
+        pruefe(14 * 60, 24 * 60)
+
+    @pytest.mark.parametrize(("von", "bis"), [(9 * 60, 9 * 60), (18 * 60, 8 * 60)])
+    def test_ende_nicht_nach_beginn_wird_abgewiesen(self, pruefe, von, bis):
+        from zeiterfassung.domain.fehler import ValidierungsFehler
+
+        with pytest.raises(ValidierungsFehler, match="nach dem Beginn"):
+            pruefe(von, bis)

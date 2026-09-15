@@ -568,3 +568,55 @@ class TestHotkeyUebernehmen:
         text = ansicht.anzeige_hotkey.text()
         assert "Kein globales Tastenkürzel belegt." in text
         assert "#10B981" not in text, "das fehlende Kürzel wird grün dargestellt"
+
+
+class TestUeblicheArbeitszeit:
+    """Gewünscht: Die übliche Startzeit war nur in der Einrichtung einstellbar.
+
+    Sie bestimmt, womit ein neuer Tag vorgefüllt wird — und gehört deshalb
+    dorthin, wo man sonst die Arbeitszeit einstellt.
+    """
+
+    def test_die_felder_zeigen_die_gespeicherten_werte(self, gefuellt):
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance() or QApplication([])
+
+        from zeiterfassung.services import einstellungen
+        from zeiterfassung.ui.einstellungen_ansicht import EinstellungenAnsicht
+
+        einstellungen.speichere_uebliche_zeiten(gefuellt.conn, 8 * 60 + 30, 17 * 60)
+        seite = EinstellungenAnsicht(gefuellt)
+        try:
+            assert seite.feld_uebliche_start.minuten() == 8 * 60 + 30
+            assert seite.feld_uebliche_ende.minuten() == 17 * 60
+        finally:
+            seite.deleteLater()
+
+    def test_speichern_merkt_sich_die_zeiten(self, ansicht, monkeypatch):
+        from zeiterfassung.services import einstellungen
+
+        warnungen: list = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnungen.append(a))
+
+        ansicht.feld_uebliche_start.setText("09:15")
+        ansicht.feld_uebliche_ende.setText("16:45")
+        ansicht.speichern()
+
+        assert warnungen == []
+        assert einstellungen.lade_uebliche_zeiten(ansicht.kontext.conn) == (555, 1005)
+
+    def test_ende_vor_beginn_wird_nicht_gespeichert(self, ansicht, monkeypatch):
+        from zeiterfassung.services import einstellungen
+
+        vorher = einstellungen.lade_uebliche_zeiten(ansicht.kontext.conn)
+        warnungen: list = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnungen.append(a))
+
+        ansicht.feld_uebliche_start.setText("18:00")
+        ansicht.feld_uebliche_ende.setText("08:00")
+        ansicht.speichern()
+
+        assert len(warnungen) == 1
+        assert "nach dem Beginn" in warnungen[0][2]
+        assert einstellungen.lade_uebliche_zeiten(ansicht.kontext.conn) == vorher
