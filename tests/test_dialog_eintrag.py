@@ -72,11 +72,37 @@ def _dialog(kontext, *, eintrag=None, fokus=None):
 class TestFokus:
     """Der Doppelklick in eine Spalte bestimmt, wo der Fokus landet."""
 
-    def test_ohne_angabe_kein_bestimmtes_feld(self, kontext, projekt):
+    def test_ein_neuer_eintrag_beginnt_bei_von(self, kontext, projekt):
+        """Gewünscht: Das Datum ist beim Erfassen schon gewählt — in der
+        Tagesansicht steht man ja auf dem Tag. Der erste Handgriff ist die
+        Startzeit, und die soll man sofort tippen können, ohne erst zu tabben.
+        """
+        from PySide6.QtWidgets import QApplication
+
         dialog = _dialog(kontext)
+        dialog.show()
+        QApplication.processEvents()
         try:
-            assert dialog.feld_von.hasFocus() is False
+            assert dialog.focusWidget() is dialog.feld_von
+            assert dialog.feld_von.selectedText() == dialog.feld_von.text(), (
+                "die Vorbelegung ist nicht markiert — Tippen würde sie ergänzen "
+                "statt ersetzen"
+            )
         finally:
+            dialog.close()
+            dialog.deleteLater()
+
+    def test_beim_bearbeiten_ohne_angabe_nicht_bei_von(self, kontext, projekt, eintrag):
+        """Bearbeiten ohne Spaltenangabe (etwa über das Kürzel) bleibt, wie es war."""
+        from PySide6.QtWidgets import QApplication
+
+        dialog = _dialog(kontext, eintrag=eintrag)
+        dialog.show()
+        QApplication.processEvents()
+        try:
+            assert dialog.focusWidget() is not dialog.feld_von
+        finally:
+            dialog.close()
             dialog.deleteLater()
 
     @pytest.mark.parametrize(

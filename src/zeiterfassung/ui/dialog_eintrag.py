@@ -72,6 +72,11 @@ class EintragDialog(QDialog):
         #: dort zählen die Werte des Eintrags.
         self._vorschlag = vorschlag
         #: Name des Feldes, das den Fokus bekommen soll — oder ``None``.
+        #: Ein neuer Eintrag beginnt bei „Von": Das Datum ist beim Erfassen schon
+        #: gewählt, der erste Handgriff ist die Startzeit. Beim Bearbeiten ohne
+        #: Angabe bleibt es bei der Vorgabe von Qt.
+        if fokus is None and eintrag is None:
+            fokus = "feld_von"
         self._fokus = fokus
         #: Erst beim Speichern gesetzt; der Löschen-Knopf nutzt es nicht.
         self.knopf_loeschen = None
