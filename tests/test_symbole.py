@@ -43,8 +43,8 @@ class TestLaden:
     funktioniert auch ohne Fenster.
     """
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def qt_app():
         import os
 
