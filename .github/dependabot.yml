@@ -1,0 +1,53 @@
+# Dependabot: hält Abhängigkeiten und Actions aktuell.
+#
+# Sicherheitsupdates kommen unabhängig vom Zeitplan sofort (Repo-Einstellung
+# "Dependabot security updates"). Der Wochenlauf bündelt Minor- und
+# Patch-Updates je Ökosystem zu EINEM PR; Major-Updates kommen gesammelt
+# in einem eigenen PR, weil sie Code anfassen können.
+#
+# Eingerichtet am 20. November 2026 nach demselben Muster wie in den
+# übrigen Repos der Org (z. B. keba-restapi-evcc-adapter-mqtt).
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    target-branch: "main"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "Europe/Berlin"
+    open-pull-requests-limit: 5
+    # Gesammelt statt einzeln: je Ökosystem höchstens drei PRs –
+    # Minor/Patch, Major und Security, jeweils als ein PR.
+    groups:
+      uv-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      uv-major:
+        applies-to: version-updates
+        update-types: ["major"]
+      uv-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "main"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "Europe/Berlin"
+    open-pull-requests-limit: 5
+    # Gesammelt statt einzeln: je Ökosystem höchstens drei PRs –
+    # Minor/Patch, Major und Security, jeweils als ein PR.
+    groups:
+      github_actions-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      github_actions-major:
+        applies-to: version-updates
+        update-types: ["major"]
+      github_actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
